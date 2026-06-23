@@ -2,13 +2,6 @@
 <p align="center"><b>Action-Scoring Multi-Agent Transformer for Pursuit-Evasion Games on Graphs</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/python-3.10+-blue.svg" alt="python">
-  <img src="https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg" alt="pytorch">
-  <img src="https://img.shields.io/badge/RL-PPO%20%2B%20GAE-green.svg" alt="ppo">
-  <img src="https://img.shields.io/badge/license-MIT-lightgrey.svg" alt="license">
-</p>
-
-<p align="center">
   <img src="assets/hero_saopaulo.gif" width="62%" alt="Zero-shot pursuit on Sao Paulo">
 </p>
 <p align="center"><em>
@@ -129,19 +122,23 @@ Large networks, roughly an order of magnitude beyond any training graph:
 ASMAT is an "Attention Is All You Need"-style encoder-decoder trained with PPO and GAE under
 centralized training with decentralized execution (CTDE).
 
-```
-Per-vertex feature   x(v) = [ anchor distances to landmarks
-                              || type one-hot (pursuer / evader)
-                              || one-hop occupancy (pursuer / evader nearby)
-                              || aggregate agent-distance block ]
+<p align="center"><img src="assets/fig_pipeline.png" width="98%" alt="ASMAT pipeline"></p>
+<p align="center"><em>
+<b>Figure 1.</b> (a) Each vertex is encoded by anchor distances to landmarks, a type one-hot, one-hop
+occupancy indicators, and (in the main model) aggregate agent-distance features. (b) The encoder
+(critic) self-attends over agent tokens and sums per-agent values into a centralized value
+<code>V(s)</code>; the decoder (actor), run per pursuer in parallel, cross-attends to the encoder
+embeddings and applies a masked softmax over {stay} &cup; N(p<sub>i</sub>). (c) Training is PPO with GAE.
+</em></p>
 
-ENCODER (centralized critic)                  DECODER (decentralized actor, per pursuer, PARALLEL)
-  agent tokens (pursuers, then evaders)         action tokens  {stay} U N(p_i)
-  + sinusoidal agent-ID encoding                + agent-ID encoding on occupied vertices
-  -> L_e pre-norm self-attention blocks         -> L_sa self-attention blocks
-  -> embeddings H                               -> L_ca cross-attention into H  (coordination channel)
-  -> per-agent value head -> sum = V(s)         -> scoring MLP -> masked softmax over feasible moves -> sample
-```
+<p align="center"><img src="assets/fig_network.png" width="56%" alt="ASMAT encoder-decoder network"></p>
+<p align="center"><em>
+<b>Figure 2.</b> The encoder&ndash;decoder in detail. The encoder (left, critic) self-attends over
+agent tokens, yielding embeddings <code>H</code> and, through a value head, the centralized value
+<code>V(s)</code>. The decoder (right, actor) is the <em>same</em> network applied per pursuer with
+shared weights: self-attention over the candidate actions, cross-attention into <code>H</code>, and a
+masked-softmax scoring head. Shared agent-ID encodings align action tokens with their encoder embeddings.
+</em></p>
 
 - The decoder's **cross-attention into the encoder embeddings** is the channel through which
   coordination flows. Removing it (or removing the pointer head) collapses capture.
