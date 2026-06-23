@@ -95,6 +95,25 @@ artifact of a weak opponent.
 </p>
 <p align="center"><em>Berlin (Mitte), Toronto (downtown), Brisbane (CBD), Tokyo (Shibuya). Every frame is drawn over the district's actual OpenStreetMap street geometry.</em></p>
 
+**Scale transfer** (the same small-city policy, run zero-shot on much larger networks, no retraining). Medium districts:
+
+<p align="center">
+  <img src="assets/scale_med_chicago.gif" width="24%" alt="Chicago Loop">
+  <img src="assets/scale_med_seattle.gif" width="24%" alt="Seattle downtown">
+  <img src="assets/scale_med_ahmedabad.gif" width="24%" alt="Ahmedabad center">
+  <img src="assets/scale_med_boston.gif" width="24%" alt="Boston Back Bay">
+</p>
+
+Large networks, roughly an order of magnitude beyond any training graph:
+
+<p align="center">
+  <img src="assets/scale_lrg_xian.gif" width="24%" alt="Xian center">
+  <img src="assets/scale_lrg_sofia.gif" width="24%" alt="Sofia center">
+  <img src="assets/scale_lrg_houston.gif" width="24%" alt="Houston downtown">
+  <img src="assets/scale_lrg_delhi.gif" width="24%" alt="Delhi Connaught">
+</p>
+<p align="center"><em>Top, Medium districts (|V| &approx; 1,200-2,000): Chicago, Seattle, Ahmedabad, Boston. Bottom, Large networks (|V| &approx; 6,300-9,300): Xian, Sofia, Houston, Delhi. The hero animation above is Sao Paulo (|V| = 5,430).</em></p>
+
 **One policy, different team sizes** (the same weights deployed on team compositions it was not trained for):
 
 <p align="center">
@@ -103,15 +122,7 @@ artifact of a weak opponent.
   <img src="assets/teamsize_3v7.gif" width="24%" alt="3 vs 7">
   <img src="assets/teamsize_5v5.gif" width="24%" alt="5 vs 5">
 </p>
-<p align="center"><em>3-vs-1, 3-vs-5, 3-vs-7, 5-vs-5 on Barcelona (Eixample).</em></p>
-
-**Scale transfer** (the same small-city policy, run zero-shot on much larger networks):
-
-<p align="center">
-  <img src="assets/scale_montevideo.gif" width="38%" alt="Montevideo Ciudad Vieja, Medium">
-  <img src="assets/scale_xian.gif" width="38%" alt="Xian center, Large">
-</p>
-<p align="center"><em>Montevideo (Ciudad Vieja, Medium scale, |V| &approx; 1,160) and Xian center (Large scale, |V| &approx; 6,300).</em></p>
+<p align="center"><em>3-vs-1, 3-vs-5, 3-vs-7, 5-vs-5 on Montevideo (Ciudad Vieja, |V| = 1,163), a Medium-scale held-out city. Same weights throughout.</em></p>
 
 ## Architecture
 

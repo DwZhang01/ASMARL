@@ -10,10 +10,10 @@ Hungarian side-by-side is available via --mode compare.
 Run with base conda python (has matplotlib); set CUDA_VISIBLE_DEVICES to a free
 GPU. To make a fresh random batch later, just rerun with --n_cities:
 
-    CUDA_VISIBLE_DEVICES=0 python -m \\
+    CUDA_VISIBLE_DEVICES=0 /home/zdw/miniconda3/bin/python -m \\
         experiments.real_networks.osm_large.render_gallery \\
         --scale huge --n_cities 8 \\
-        --out_dir experiments/real_networks/out/osm_huge/gallery
+        --out_dir /home/zdw/codefiles/marl/gpe_mat/experiments/real_networks/out/osm_huge/gallery
 
 Reproduce a specific batch with --select_seed; render named cities with
 --cities a,b,c (used for cross-GPU splitting).
@@ -47,7 +47,7 @@ from experiments.arch_compare_500.eval_arch import load_model_and_config  # noqa
 from experiments.real_networks.osm_large.render_huge import (  # noqa: E402
     build_env, draw_panel, fig_to_image)
 
-_MAIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_MAIN = "/home/zdw/codefiles/marl/gpe_mat/experiments/real_networks"
 SCALE_DIR = {"small": os.path.join(_MAIN, "dataset"),          # 1km corpus, n~333
              "large": os.path.join(_MAIN, "dataset_large"),     # n~1700
              "huge": os.path.join(_MAIN, "dataset_huge")}       # n~7000
@@ -202,7 +202,7 @@ def main():
         s, P, E, C, length = best_seed(env, model, probe, n_e, max_steps)
         cap = int(C[length].sum())
         n = rec["stats"]["n"]
-        tag = f"{city} |V|={n} 3v{n_e} seed={s}: captured {cap}/{n_e} in {length} steps"
+        tag = f"{city} |V|={n} {n_p}v{n_e} seed={s}: captured {cap}/{n_e} in {length} steps"
         print(f"  {tag}", flush=True)
 
         if args.only_full and cap < n_e:
@@ -234,7 +234,7 @@ def main():
             plt.close(fig)
         sfx = ("_anchors" if args.show_anchors else "") + (
             "_compare" if args.mode == "compare" else "")
-        out = os.path.join(args.out_dir, f"{city}_s{s}{sfx}.gif")
+        out = os.path.join(args.out_dir, f"{city}_{n_p}v{n_e}_s{s}{sfx}.gif")
         save_gif(frames, out, args.fps)
         print(f"    -> {out} ({len(frames)} frames)", flush=True)
         summary.append(tag)
