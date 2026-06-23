@@ -85,15 +85,15 @@ artifact of a weak opponent.
 
 ## Watch it generalize
 
-**Zero-shot transfer to unseen cities** (same policy, 3 pursuers vs 5 evaders, cities absent from training):
+**Zero-shot transfer to unseen cities** (same policy, 3 pursuers vs 5 evaders, on real road networks of cities absent from training):
 
 <p align="center">
+  <img src="assets/city_berlin.gif" width="24%" alt="Berlin Mitte">
+  <img src="assets/city_toronto.gif" width="24%" alt="Toronto downtown">
+  <img src="assets/city_brisbane.gif" width="24%" alt="Brisbane CBD">
   <img src="assets/city_tokyo.gif" width="24%" alt="Tokyo Shibuya">
-  <img src="assets/city_lagos.gif" width="24%" alt="Lagos Island">
-  <img src="assets/city_bogota.gif" width="24%" alt="Bogota Candelaria">
-  <img src="assets/city_singapore.gif" width="24%" alt="Singapore Chinatown">
 </p>
-<p align="center"><em>Tokyo (Shibuya), Lagos (Island), Bogota (Candelaria), Singapore (Chinatown).</em></p>
+<p align="center"><em>Berlin (Mitte), Toronto (downtown), Brisbane (CBD), Tokyo (Shibuya). Every frame is drawn over the district's actual OpenStreetMap street geometry.</em></p>
 
 **One policy, different team sizes** (the same weights deployed on team compositions it was not trained for):
 
@@ -105,13 +105,13 @@ artifact of a weak opponent.
 </p>
 <p align="center"><em>3-vs-1, 3-vs-5, 3-vs-7, 5-vs-5 on Barcelona (Eixample).</em></p>
 
-**Scale transfer** (the small-city policy, run zero-shot on much larger networks):
+**Scale transfer** (the same small-city policy, run zero-shot on much larger networks):
 
 <p align="center">
-  <img src="assets/scale_seattle.gif" width="38%" alt="Seattle downtown, |V|=1501">
-  <img src="assets/scale_xian.gif" width="38%" alt="Xian center">
+  <img src="assets/scale_montevideo.gif" width="38%" alt="Montevideo Ciudad Vieja, Medium">
+  <img src="assets/scale_xian.gif" width="38%" alt="Xian center, Large">
 </p>
-<p align="center"><em>Seattle downtown (|V| = 1501, Medium) and Xian center (Large).</em></p>
+<p align="center"><em>Montevideo (Ciudad Vieja, Medium scale, |V| &approx; 1,160) and Xian center (Large scale, |V| &approx; 6,300).</em></p>
 
 ## Architecture
 

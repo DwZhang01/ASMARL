@@ -67,7 +67,7 @@ def collect(env, policy, max_steps):
             break
     return P.cpu().numpy(), E.cpu().numpy(), C.cpu().numpy(), length.cpu().numpy()
 from experiments.arch_compare_500 import common  # noqa: E402
-from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool  # noqa: E402
+from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, GRAPHS_DIR  # noqa: E402
 
 # 5 held-out test cities spanning the size range (incl. the two paper cities).
 DEFAULT_CITIES = [
@@ -100,6 +100,52 @@ def layout_for(name: str, adj: dict, cache: dict) -> np.ndarray:
     xy = np.array([pos[i] for i in range(n)], dtype=np.float64)
     cache[name] = xy
     return xy
+
+
+def _largest_cc_relabel_map(adj0: dict) -> dict:
+    """old-node-id -> contiguous new id, mirroring ``osm_pool._largest_cc_relabel``
+    (largest connected component, ascending old id) so that the JSON ``coords``
+    line up with the env's relabeled node ids."""
+    seen, best = set(), []
+    for s in adj0:
+        if s in seen:
+            continue
+        comp, q = [], [s]
+        seen.add(s)
+        while q:
+            u = q.pop()
+            comp.append(u)
+            for v in adj0[u]:
+                if v not in seen:
+                    seen.add(v)
+                    q.append(v)
+        if len(comp) > len(best):
+            best = comp
+    return {old: i for i, old in enumerate(sorted(best))}
+
+
+def real_xy(name: str, adj: dict, cache: dict) -> np.ndarray:
+    """Real projected (UTM-meter) street coordinates for a city, aligned to the
+    env's node ids, so episodes are drawn over the actual road geometry. Falls
+    back to a synthetic graph layout only if the JSON carries no ``coords``."""
+    if name in cache:
+        return cache[name]
+    import json
+    try:
+        rec = json.load(open(os.path.join(GRAPHS_DIR, f"{name}.json")))
+        coords0 = rec["coords"]
+        adj0 = {int(k): list(v) for k, v in rec["adjacency"].items()}
+        rmap = _largest_cc_relabel_map(adj0)
+        if len(rmap) != len(adj):
+            raise ValueError(f"coord/adj size mismatch {len(rmap)} vs {len(adj)}")
+        xy = np.zeros((len(adj), 2), dtype=np.float64)
+        for old, new in rmap.items():
+            xy[new] = coords0[old]
+        cache[name] = xy
+        return xy
+    except Exception as e:  # noqa: BLE001
+        print(f"  [coords] {name}: {e}; falling back to synthetic layout")
+        return layout_for(name, adj, cache)
 
 
 def rollout(adj, model, cfg, n_p, n_e, seed, max_steps, device):
@@ -199,8 +245,8 @@ def main():
             continue
         adj = by_name[name]["adjacency"]
         torch.manual_seed(args.seed)
-        xy = layout_for(name, adj, layouts)
-        print(f"[{name}] n={len(adj)} layout done")
+        xy = real_xy(name, adj, layouts)
+        print(f"[{name}] n={len(adj)} coords loaded")
         for (n_p, n_e) in DEFAULT_COMPS:
             render_gif(name, adj, xy, model, cfg, n_p, n_e, args.seed, args, device)
 
