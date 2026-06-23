@@ -1,0 +1,16 @@
+# Core dependencies for MAT-Score (graph pursuit-evasion).
+# Pinned to the versions on the host `base` env as of 2026-05-29 (Python 3.13).
+#
+# pip:  pip install -r requirements.txt
+# uv:   uv pip install -r requirements.txt
+#
+# torch is fetched from the PyTorch CUDA 12.8 wheel index. For a different CUDA
+# toolkit swap cu128 (e.g. cu126), or use .../whl/cpu for a CPU-only build.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.10.0
+numpy==2.4.3
+scipy==1.17.0
+networkx==3.6.1
+matplotlib==3.10.8
+pillow==12.1.0
+wandb==0.24.2

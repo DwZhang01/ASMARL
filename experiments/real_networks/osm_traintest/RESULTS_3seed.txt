@@ -1,0 +1,29 @@
+=== 3-seed aggregation (seeds present per tag) ===
+  asmat          seeds=[0, 1, 2]
+  mat            seeds=[0, 1, 2]
+  mappo_mask     seeds=[0, 1, 2]
+  asmat_or0      seeds=[0, 1, 2]
+  mat_or0        seeds=[0, 1, 2]
+
+--- Cross-city 3v5 (Frac / Cap, mean+/-std over seeds) ---
+strategy                Frac             Cap     Len
+Trained           79.2\pm5.9     60.2\pm10.9     336
+Hungarian         32.5\pm0.0      11.6\pm0.0     448
+Greedy            29.3\pm0.0       8.6\pm0.0     461
+Random            10.4\pm0.0       0.1\pm0.0     500
+
+--- Decoder @3v5 (Trained Frac / Cap) ---
+Pointer-autoreg    Frac     84.0\pm4.1   Cap     66.9\pm9.2
+Pointer-parallel   Frac     79.2\pm5.9   Cap    60.2\pm10.9
+Masked-MAPPO       Frac     24.8\pm3.1   Cap      2.2\pm0.9
+
+--- Obs-radius (Trained Frac / Cap, 3v5) ---
+ASMAT r=1    Frac     79.2\pm5.9   Cap    60.2\pm10.9
+ASMAT r=0    Frac    79.3\pm10.8   Cap    59.8\pm20.0
+MAT r=1      Frac     84.0\pm4.1   Cap     66.9\pm9.2
+MAT r=0      Frac    63.3\pm12.8   Cap    36.9\pm15.8
+
+--- Team-size (Trained Frac / Cap) ASMAT vs MAT vs Hungarian ---
+   3v5      asmat: 79.2\pm5.9/60.2\pm10.9   mat: 84.0\pm4.1/66.9\pm9.2   Hun: 32.5\pm0.0
+   3v7      asmat: 74.7\pm5.3/50.0\pm11.4   mat: 79.4\pm3.9/55.0\pm10.2   Hun: 28.4\pm0.0
+   5v5      asmat: 80.9\pm2.1/60.8\pm5.7   mat: 85.7\pm2.6/68.0\pm5.8   Hun: 57.7\pm0.0

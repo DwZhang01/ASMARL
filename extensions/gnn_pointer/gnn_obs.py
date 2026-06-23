@@ -1,0 +1,117 @@
+"""Build the node-graph observation for GNNPointerModel from a (read-only)
+VecGraphPursuitEvasionEnv.  CORE ENV IS NOT MODIFIED -- we only read its public
+graph/state tensors and reproduce the SAME per-node feature layout ASMAT uses
+([anchor || is_pursuer || is_evader || pursuer_nearby || evader_nearby]), so the
+GNN baseline and ASMAT consume identical per-node information.
+
+Two entry points share one implementation:
+
+* :func:`build_gnn_obs` reads the live env state (used during rollout / eval).
+* :func:`build_gnn_obs_from_state` takes explicit position/captured tensors plus
+  the (rollout-constant) graph tensors.  The PPO update calls this to rebuild the
+  node features from the cheaply-stored agent POSITIONS instead of caching the
+  full ``(T, B, N, d)`` node tensor -- N is up to ~800 on the OSM pool, so storing
+  positions + rebuilding keeps the buffer ~3 orders of magnitude smaller.
+"""
+from __future__ import annotations
+
+import torch
+
+
+def build_gnn_obs_from_state(
+    anchor: torch.Tensor,
+    padded_adj: torch.Tensor,
+    valid_mask: torch.Tensor,
+    allow_stay: bool,
+    pursuer_pos: torch.Tensor,
+    evader_pos: torch.Tensor,
+    captured: torch.Tensor,
+    all_pairs_dist: torch.Tensor | None = None,
+    agent_dist_norm: float = 1.0,
+) -> dict:
+    """Build the GNN obs from explicit state + (shared) graph tensors.
+
+    Args:
+        anchor: ``(N, d_anchor)`` per-node anchor distances, already normalized.
+        padded_adj: ``(N, A)`` neighbor node id per node (slot 0 = self/stay when
+            ``allow_stay``); padded slots are ``-1``.
+        valid_mask: ``(N, A)`` bool, True = real edge slot.
+        allow_stay: whether slot 0 of ``padded_adj`` is the self-loop (excluded
+            from the strict-1-hop ``*_nearby`` features).
+        pursuer_pos: ``(B, n_p)`` node id of each pursuer.
+        evader_pos: ``(B, n_e)`` node id of each evader.
+        captured: ``(B, n_e)`` bool, True = evader already captured (zeroed out of
+            occupancy / nearby, matching the core env).
+
+    Returns:
+        dict with ``node_features`` ``(B, N, d_anchor+4)``, the shared
+        ``padded_adj`` / ``valid_mask``, the pursuer candidate slots
+        ``cand_idx`` / ``cand_mask`` ``(B*n_p, A)`` (= env action slots), the
+        ``agent_pos`` ``(B, n_agents)`` for the value sum, and ``n_pursuers``.
+    """
+    B, N, dev = pursuer_pos.size(0), anchor.size(0), anchor.device
+    active = (~captured).float()                              # (B, n_e), 1 = uncaptured
+
+    # --- occupancy (B, N) ---
+    occ_p = torch.zeros(B, N, device=dev).scatter_(1, pursuer_pos, 1.0)
+    occ_e = torch.zeros(B, N, device=dev).scatter_(1, evader_pos, active)  # captured -> 0
+
+    # --- *_nearby (B, N): an agent sits at a STRICT 1-hop neighbor of the node ---
+    if allow_stay:                                            # slot 0 = self-loop -> exclude
+        s_adj, s_val = padded_adj[:, 1:], valid_mask[:, 1:].float()
+    else:
+        s_adj, s_val = padded_adj, valid_mask.float()
+    sv = s_val.unsqueeze(0)                                   # (1, N, A')
+    p_near = ((occ_p[:, s_adj] * sv).amax(dim=2) > 0).float()  # (B, N)
+    e_near = ((occ_e[:, s_adj] * sv).amax(dim=2) > 0).float()
+
+    node_features = torch.cat([
+        anchor.unsqueeze(0).expand(B, N, -1),
+        occ_p.unsqueeze(-1), occ_e.unsqueeze(-1),
+        p_near.unsqueeze(-1), e_near.unsqueeze(-1),
+    ], dim=-1)                                                # (B, N, d_a + 4)
+
+    # --- agent-distance features (gated): 4 extra per-node columns matching the
+    # core env's _agent_dist_node_maps -- [d_min_pursuer, d_min_evader,
+    # d_mean_pursuer, d_mean_evader], diameter-normalized. Appended so the GNN
+    # baseline consumes the SAME per-node information as agent-dist ASMAT. ---
+    if all_pairs_dist is not None:
+        active_b = ~captured                                  # (B, n_e) bool
+        d_p = all_pairs_dist[:, pursuer_pos].permute(1, 0, 2).float()   # (B, N, n_p)
+        p_min = d_p.amin(dim=2) / agent_dist_norm
+        p_mean = d_p.mean(dim=2) / agent_dist_norm
+        d_e = all_pairs_dist[:, evader_pos].permute(1, 0, 2).float()    # (B, N, n_e)
+        am = active_b.unsqueeze(1)                            # (B, 1, n_e)
+        cnt = active_b.sum(dim=1).clamp(min=1).float()        # (B,)
+        e_mean = (d_e * am).sum(dim=2) / cnt.unsqueeze(1) / agent_dist_norm
+        e_min = d_e.masked_fill(~am, float("inf")).amin(dim=2)
+        e_min = e_min.masked_fill(torch.isinf(e_min), 0.0) / agent_dist_norm
+        node_features = torch.cat([
+            node_features, p_min.unsqueeze(-1), e_min.unsqueeze(-1),
+            p_mean.unsqueeze(-1), e_mean.unsqueeze(-1),
+        ], dim=-1)                                            # (B, N, d_a + 8)
+
+    n_p = pursuer_pos.size(1)
+    cand_idx = padded_adj[pursuer_pos].reshape(B * n_p, -1)   # (B*n_p, A) -- env action slots
+    cand_mask = (~valid_mask[pursuer_pos]).reshape(B * n_p, -1)  # True = padded slot
+    agent_pos = torch.cat([pursuer_pos, evader_pos], dim=1)   # (B, n_agents)
+    return {
+        "node_features": node_features, "padded_adj": padded_adj, "valid_mask": valid_mask,
+        "cand_idx": cand_idx, "cand_mask": cand_mask, "agent_pos": agent_pos,
+        "n_pursuers": n_p,
+    }
+
+
+def build_gnn_obs(env) -> dict:
+    """Build the GNN obs from a live env (rollout / eval). Thin wrapper over
+    :func:`build_gnn_obs_from_state` reading the env's public state tensors."""
+    use_ad = getattr(env, "agent_dist_features", False)
+    return build_gnn_obs_from_state(
+        anchor=env.anchor_distances,                          # (N, d_a), normalized by the env
+        padded_adj=env.padded_adj, valid_mask=env.valid_mask,
+        allow_stay=env.allow_stay,
+        pursuer_pos=env.pursuer_pos, evader_pos=env.evader_pos,
+        captured=env.captured,
+        all_pairs_dist=env.all_pairs_dist if use_ad else None,
+        agent_dist_norm=getattr(env, "_agent_dist_norm", 1.0),
+    )

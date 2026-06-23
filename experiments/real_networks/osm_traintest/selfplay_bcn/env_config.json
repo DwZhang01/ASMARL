@@ -1,0 +1,18 @@
+{
+  "graph_json": "experiments/real_networks/dataset/graphs/barcelona_eixample.json",
+  "graph_type": "osm_city",
+  "graph_seed": 0,
+  "n_pursuers": 3,
+  "n_evaders": 5,
+  "n_landmarks": 50,
+  "max_steps": 500,
+  "step_penalty": 0.02,
+  "capture_reward": 10.0,
+  "all_captured_bonus": 5.0,
+  "d_model": 128,
+  "n_heads": 4,
+  "n_encoder_layers": 2,
+  "n_decoder_sa_layers": 1,
+  "n_decoder_ca_layers": 1,
+  "landmark_strategy": "spread"
+}

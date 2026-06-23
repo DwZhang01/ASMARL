@@ -1,0 +1,98 @@
+=== OSM results, seed s1 (Cap/Frac/Len per composition) ===
+[ASMAT parallel]  (checkpoints/osm_asmat_s1)
+  3v5    Cap= 45.3 Frac= 71.2 Len=388
+  5v5    Cap= 52.8 Frac= 77.9 Len=363
+  3v7    Cap= 34.0 Frac= 67.3 Len=424
+  3v1    Cap= 76.4 Frac= 76.4 Len=196
+[ASMAT autoregressive]  (checkpoints/osm_mat_s1)
+  3v5    Cap= 61.5 Frac= 80.0 Len=338
+  5v5    Cap= 63.2 Frac= 82.1 Len=328
+  3v7    Cap= 52.2 Frac= 76.3 Len=378
+  3v1    Cap= 85.5 Frac= 85.5 Len=154
+[GNN+Pointer]  (checkpoints/osm_gnn_s1)
+  3v5    Cap= 67.7 Frac= 89.3 Len=284
+  5v5    Cap= 83.6 Frac= 95.6 Len=180
+  3v7    Cap= 59.7 Frac= 88.5 Len=320
+  3v1    Cap= 86.7 Frac= 86.7 Len=134
+[Masked MAPPO]  (checkpoints/osm_mappo_mask_s1)
+  3v5    Cap=  1.6 Frac= 21.8 Len=497
+  5v5    Cap=  6.4 Frac= 36.3 Len=489
+  3v7    Cap=  1.2 Frac= 22.1 Len=498
+  3v1    Cap= 18.8 Frac= 18.8 Len=442
+[asmat w/o cross-attn]  (checkpoints/osm_asmat_noca_s1)
+  3v5    Cap=  5.2 Frac= 35.9 Len=489
+  5v5    Cap=  9.6 Frac= 44.3 Len=481
+  3v7    Cap=  4.4 Frac= 36.5 Len=491
+  3v1    Cap= 33.0 Frac= 33.0 Len=392
+[asmat w/o agent-ID]  (checkpoints/osm_asmat_noid_s1)
+  3v5    Cap= 76.3 Frac= 89.7 Len=269
+  5v5    Cap= 90.6 Frac= 96.6 Len=171
+  3v7    Cap= 68.5 Frac= 86.3 Len=318
+  3v1    Cap= 94.2 Frac= 94.2 Len= 86
+[asmat w/o stay]  (checkpoints/osm_asmat_nostay_s1)
+  3v5    Cap= 25.6 Frac= 57.9 Len=446
+  5v5    Cap= 37.0 Frac= 69.8 Len=408
+  3v7    Cap= 15.3 Frac= 53.4 Len=470
+  3v1    Cap= 38.9 Frac= 38.9 Len=360
+[asmat w/o local-occ]  (checkpoints/osm_asmat_noocc_s1)
+  3v5    Cap=  0.7 Frac= 15.7 Len=499
+  5v5    Cap=  0.6 Frac= 18.6 Len=499
+  3v7    Cap=  0.6 Frac= 16.6 Len=499
+  3v1    Cap= 15.4 Frac= 15.4 Len=454
+[asmat w/o obs-radius (r0)]  (checkpoints/osm_asmat_or0_s1)
+  3v5    Cap= 71.5 Frac= 86.6 Len=288
+  5v5    Cap= 67.7 Frac= 83.8 Len=289
+  3v7    Cap= 56.8 Frac= 78.8 Len=348
+  3v1    Cap= 90.2 Frac= 90.2 Len=105
+[asmat + history W30]  (checkpoints/osm_asmat_hw30_50m_s1)
+  3v5    Cap= 54.6 Frac= 78.0 Len=365
+  5v5    Cap= 44.9 Frac= 74.4 Len=383
+  3v7    Cap= 42.1 Frac= 73.2 Len=404
+  3v1    Cap= 84.6 Frac= 84.6 Len=165
+[mat w/o cross-attn]  (checkpoints/osm_mat_noca_s1)
+  3v5    Cap=  5.4 Frac= 36.0 Len=490
+  5v5    Cap=  9.6 Frac= 47.0 Len=480
+  3v7    Cap=  3.1 Frac= 36.1 Len=495
+  3v1    Cap= 33.8 Frac= 33.8 Len=388
+[mat w/o agent-ID]  (checkpoints/osm_mat_noid_s1)
+  3v5    Cap= 73.3 Frac= 88.1 Len=286
+  5v5    Cap= 91.9 Frac= 97.4 Len=184
+  3v7    Cap= 63.3 Frac= 83.7 Len=337
+  3v1    Cap= 94.1 Frac= 94.1 Len=102
+[mat w/o stay]  (checkpoints/osm_mat_nostay_s1)
+  3v5    Cap= 22.7 Frac= 49.3 Len=444
+  5v5    Cap= 21.1 Frac= 51.8 Len=444
+  3v7    Cap= 18.3 Frac= 47.4 Len=463
+  3v1    Cap= 58.4 Frac= 58.4 Len=275
+[mat w/o local-occ]  (checkpoints/osm_mat_noocc_s1)
+  3v5    Cap=  1.2 Frac= 17.1 Len=498
+  5v5    Cap=  0.9 Frac= 16.6 Len=499
+  3v7    Cap=  0.7 Frac= 16.9 Len=499
+  3v1    Cap= 16.7 Frac= 16.7 Len=449
+[mat w/o obs-radius (r0)]  (checkpoints/osm_mat_or0_s1)
+  3v5    Cap= 20.7 Frac= 50.4 Len=454
+  5v5    Cap= 20.7 Frac= 53.4 Len=450
+  3v7    Cap= 11.9 Frac= 45.8 Len=478
+  3v1    Cap= 59.3 Frac= 59.3 Len=283
+
+[Baselines (seed-independent)]
+  Hungarian: 3v5 Cap=11.6/Frac=32.5/Len=448 | 5v5 Cap=30.2/Frac=57.7/Len=362 | 3v7 Cap=7.5/Frac=28.4/Len=468 | 3v1 Cap=67.1/Frac=67.1/Len=174
+  Greedy: 3v5 Cap=8.6/Frac=29.3/Len=461 | 5v5 Cap=22.8/Frac=48.8/Len=395 | 3v7 Cap=4.1/Frac=23.8/Len=482 | 3v1 Cap=67.1/Frac=67.1/Len=174
+  Random: 3v5 Cap=0.1/Frac=10.4/Len=500 | 5v5 Cap=1.2/Frac=17.5/Len=499 | 3v7 Cap=0.0/Frac=11.0/Len=500 | 3v1 Cap=9.5/Frac=9.5/Len=476
+
+=== compute (params / train GPU-h / gpu) ===
+  ASMAT parallel             params=832898  train=4.21h  gpu=NVIDIA GeForce RTX 5090
+  ASMAT autoregressive       params=832898  train=4.75h  gpu=NVIDIA GeForce RTX 5090
+  GNN+Pointer                params=132354  train=10.49h  gpu=NVIDIA GeForce RTX 5090
+  Masked MAPPO               params=701762  train=2.58h  gpu=NVIDIA GeForce RTX 5090
+  asmat w/o cross-attn       params=634370  train=3.15h  gpu=NVIDIA GeForce RTX 5090
+  asmat w/o agent-ID         params=832898  train=4.15h  gpu=NVIDIA GeForce RTX 5090
+  asmat w/o stay             params=832898  train=4.25h  gpu=NVIDIA GeForce RTX 5090
+  asmat w/o local-occ        params=832898  train=4.22h  gpu=NVIDIA GeForce RTX 5090
+  asmat w/o obs-radius (r0)  params=832898  train=1.51h  gpu=NVIDIA GeForce RTX 5090
+  asmat + history W30        params=832898  train=11.18h  gpu=NVIDIA GeForce RTX 5090
+  mat w/o cross-attn         params=634370  train=3.55h  gpu=NVIDIA GeForce RTX 5090
+  mat w/o agent-ID           params=832898  train=4.75h  gpu=NVIDIA GeForce RTX 5090
+  mat w/o stay               params=832898  train=4.84h  gpu=NVIDIA GeForce RTX 5090
+  mat w/o local-occ          params=832898  train=4.78h  gpu=NVIDIA GeForce RTX 5090
+  mat w/o obs-radius (r0)    params=832898  train=1.94h  gpu=NVIDIA GeForce RTX 5090

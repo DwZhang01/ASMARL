@@ -1,0 +1,35 @@
+# Conda environment for the MAT-Score CORE code (graph pursuit-evasion).
+#
+# Covers the main algorithm + training/eval/visualization scripts in the repo
+# root and selfplay/ (mat_score.py, graph_pe_env.py, ppo_trainer.py,
+# graph_builder.py, train.py, train_multigraph.py, compare_strategies.py,
+# analyze_overfit.py, eval_generalization.py, visualize.py, selfplay/*).
+#
+# NOT covered: the extensions/ benchmarks (SISL Pursuit / MAgent2 / SMAC /
+# MA-MuJoCo) and the MAT baseline. Those each use their own conda env
+# (marl_petz / marl_smac / marl_mujoco / mat_baseline) per extensions/README.md.
+#
+# Captured from the host `base` env on 2026-05-29 (Python 3.13.11, CUDA 12.8).
+#
+# Recreate on another machine:
+#   conda env create -f environment.yml
+#   conda activate gpe_mat
+#
+# torch is pulled from the PyTorch CUDA 12.8 wheel index. For a different CUDA
+# toolkit, swap cu128 in the --extra-index-url below (e.g. cu126), or use
+# https://download.pytorch.org/whl/cpu for a CPU-only install.
+name: gpe_mat
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13
+  - pip
+  - pip:
+    - --extra-index-url https://download.pytorch.org/whl/cu128
+    - torch==2.10.0
+    - numpy==2.4.3
+    - scipy==1.17.0
+    - networkx==3.6.1
+    - matplotlib==3.10.8
+    - pillow==12.1.0
+    - wandb==0.24.2

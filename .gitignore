@@ -1,0 +1,41 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.venv/
+.venv_*/
+env/
+
+# --- Experiment outputs / artifacts (regenerate by running the code) ---
+checkpoints/
+checkpoints_*/
+runs/
+logs/
+results/
+results_*/
+plots/
+summary/
+wandb/
+out/
+out_*/
+
+# --- Trained weights & bulky regeneratable data ---
+*.pt
+*.ckpt
+*.npz
+*.npy
+*.pkl
+*.gpickle
+
+# Per-run eval dumps (regenerate via the eval_* scripts). The committed
+# city graphs in experiments/real_networks/graphs/*.json are kept (force-add).
+**/runs/**/*.json
+**/out/**/*.json
+**/cache/**
+
+# --- OS / editor noise ---
+.DS_Store
+*.swp
+
+# NOTE: README media in assets/*.gif ARE tracked on purpose.
