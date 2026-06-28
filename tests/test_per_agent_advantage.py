@@ -24,11 +24,16 @@ opt-in path itself:
           entropy, buffer.values.shape == (T, B, N_p).
 
 Run from the repo root:
-    python test_per_agent_advantage.py
+    python tests/test_per_agent_advantage.py
 """
 
 import math
 import random
+
+# tests/ live below the repo root; put the root on sys.path so the bare
+# top-level imports (graph_pe_env, mat_score, ppo_trainer) below still resolve.
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 import torch
 

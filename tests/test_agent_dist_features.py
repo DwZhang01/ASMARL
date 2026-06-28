@@ -8,13 +8,18 @@ Validates, on CPU (no GPU needed):
   5. A model built with the flag forwards and a few full PPO iterations run.
   6. rebind_graph re-derives the per-graph normalizer.
 
-Run:  python test_agent_dist_features.py
+Run:  python tests/test_agent_dist_features.py   (from the repo root)
 """
 from __future__ import annotations
 
 import random
 
 import torch
+
+# tests/ live below the repo root; put the root on sys.path so the bare
+# top-level imports (graph_pe_env, mat_score, ppo_trainer) below still resolve.
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 import mat_score
 import graph_pe_env

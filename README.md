@@ -232,7 +232,7 @@ ASMAT/
 ├── eval_generalization.py  # Cross-graph generalization evaluation
 ├── analyze_overfit.py      # Cross-evader-strategy diagnostic
 ├── visualize.py            # Render episodes to GIF
-├── test_*.py               # Regression tests (obs-radius invariance, agent-dist features, ...)
+├── tests/                  # Regression tests (obs-radius invariance, agent-dist features, ...); run: python -m pytest tests/
 │
 ├── experiments/
 │   ├── arch_compare_500/   # Shared env/model factories: asmat / mat / mappo_mask variants

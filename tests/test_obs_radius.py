@@ -1,6 +1,6 @@
 """Regression tests for the encoder observation-radius (obs_radius) feature.
 
-Run:  python test_obs_radius.py   (from the repo root)
+Run:  python tests/test_obs_radius.py   (from the repo root)
 
 Covers:
   1. R=0 backward-compat: agent_mask=None, token width == n_agents, the obs is
@@ -19,6 +19,11 @@ Covers:
 from __future__ import annotations
 
 from collections import deque
+
+# tests/ live below the repo root; put the root on sys.path so the bare
+# top-level imports (graph_pe_env, mat_score, ppo_trainer) below still resolve.
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 import torch
 
