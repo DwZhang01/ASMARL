@@ -39,3 +39,6 @@ out_*/
 *.swp
 
 # NOTE: README media in assets/*.gif ARE tracked on purpose.
+
+# Cross-domain training outputs (regenerate via combinatorial/train.py)
+outputs/
