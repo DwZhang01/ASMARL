@@ -21,9 +21,11 @@ features at update time from positions + the rollout's shared graph tensors.
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import random
+import re
 import time
 
 import torch
@@ -73,6 +75,9 @@ class GNNRolloutBuffer:
         self._allow_stay = True
         self._all_pairs_dist = None      # set when agent_dist_features is on
         self._agent_dist_norm = 1.0
+        # anchor-free variant: strip the anchor block when rebuilding obs at
+        # update time (set once in main; False = byte-identical to before).
+        self.strip_anchor = False
 
     def set_graph(self, anchor, padded_adj, valid_mask, allow_stay,
                   all_pairs_dist=None, agent_dist_norm=1.0):
@@ -128,6 +133,7 @@ class GNNRolloutBuffer:
                 self.pursuer_pos[t_idx, b_idx], self.evader_pos[t_idx, b_idx],
                 self.captured[t_idx, b_idx],
                 all_pairs_dist=self._all_pairs_dist, agent_dist_norm=self._agent_dist_norm,
+                strip_anchor=self.strip_anchor,
             )
             flat_p = (b_idx.unsqueeze(1) * self.n_p + p_off).reshape(-1)   # (K*n_p,)
             t_rep = t_idx.repeat_interleave(self.n_p)
@@ -169,18 +175,29 @@ def parse_args():
                         "(min/mean shortest-path distance to pursuers / evaders, "
                         "diameter-normalized), matching agent-dist ASMAT. Off = "
                         "the d_anchor+4 baseline.")
+    p.add_argument("--separate_critic", action="store_true",
+                   help="Duplicate the GraphSAGE trunk: actor trunk -> pointer "
+                        "head, critic trunk -> value head (no shared weights; "
+                        "variance-reduction probe).")
+    p.add_argument("--anchor_free", action="store_true",
+                   help="Drop the anchor block from node_features: [type, nearby, "
+                        "agent_dist] = 8 dims (requires --agent_dist_features). "
+                        "GNN counterpart of the anchor-free ASMAT variant.")
+    p.add_argument("--backbone", default="sage", choices=["sage", "gcn", "gin", "gat"],
+                   help="GNN aggregation for the trunk-family ablation: sage "
+                        "(headline GraphSAGE), gcn, gin, or gat.")
     # PPO (match train_osm)
     p.add_argument("--total_timesteps", type=int, default=20_000_000)
     p.add_argument("--n_envs", type=int, default=64)
     p.add_argument("--rollout_length", type=int, default=256)
     p.add_argument("--n_epochs", type=int, default=4)
-    # The GraphSAGE forward gathers (K, N, A, d_model) neighbor features, so the
-    # update memory is O(K * N * A * d) -- with N up to ~800 on the OSM pool, the
-    # ASMAT minibatch (2048) would need ~30 GB/layer. The GNN encodes the WHOLE
-    # graph per sample (vs ASMAT's per-sample agent tokens), so it needs a much
-    # smaller (timestep,env) minibatch; 256 fits a 5090. Minibatch size is a
-    # memory/optimization detail, not an architectural edge -- the controlled
-    # difference vs ASMAT is the encoder, not the batch.
+    # The GNN encodes the WHOLE graph per sample (vs ASMAT's per-sample agent
+    # tokens), so its minibatch is (timestep, env) pairs. 256 predates the
+    # sparse-aggregation encoder (model.py, 2026-07-02) whose dense-gather
+    # predecessor OOMed past K~1024; K=2048 now fits in ~12 GB on the worst
+    # small-pool city, but the default stays 256 so runs remain comparable to
+    # the published recipe -- minibatch size changes PPO optimization dynamics
+    # and is NOT numerically neutral, unlike the encoder swap.
     p.add_argument("--minibatch_size", type=int, default=256)
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--gamma", type=float, default=0.995)
@@ -191,6 +208,14 @@ def parse_args():
     p.add_argument("--max_grad_norm", type=float, default=0.5)
     p.add_argument("--anneal_lr", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--swap_every", type=int, default=1)
+    # Crash recovery (same convention as train_adonly): rolling ckpt_step*.pt,
+    # auto-removed once ckpt_final is written.
+    p.add_argument("--save_interval", type=int, default=100,
+                   help="Iterations between crash-recovery checkpoints (GNN iters "
+                        "are ~4x slower than ASMAT's, so 100 ~= 25 min). 0 = off.")
+    p.add_argument("--resume", action="store_true",
+                   help="Resume from the newest ckpt_step*.pt in save_dir "
+                        "(idempotent relaunch; env RNG restarts fresh).")
     return p.parse_args()
 
 
@@ -219,24 +244,37 @@ def main():
     print(f"Env: d_anchor={env.d_anchor} max_actions={env.max_actions} "
           f"agent_dist_features={env.agent_dist_features} n_nodes(init)={env.n_nodes}")
 
-    model = GNNPointerModel(
-        d_anchor=env.d_anchor, d_model=args.d_model, n_layers=args.n_layers,
+    if args.anchor_free and not args.agent_dist_features:
+        raise SystemExit("--anchor_free requires --agent_dist_features "
+                         "(the 4 agent-distance columns ARE the feature set).")
+    if args.separate_critic:
+        from extensions.gnn_pointer.model_sepcritic import GNNSepCriticModel as _GnnCls
+    else:
+        _GnnCls = GNNPointerModel
+    model = _GnnCls(
+        d_anchor=0 if args.anchor_free else env.d_anchor,
+        d_model=args.d_model, n_layers=args.n_layers,
         agent_dist_features=args.agent_dist_features,
+        backbone=args.backbone,
     ).to(device)
     n_params = sum(p.numel() for p in model.parameters())
-    print(f"=== GNN+Pointer (GraphSAGE x{args.n_layers}) on OSM === {n_params:,} params")
+    print(f"=== GNN+Pointer ({args.backbone.upper()} x{args.n_layers}) on OSM === {n_params:,} params"
+          + (" | ANCHOR-FREE (8-dim nodes)" if args.anchor_free else ""))
 
     n_envs, T, n_p, n_e = args.n_envs, args.rollout_length, args.n_pursuers, args.n_evaders
     batch_size = T * n_envs
     n_iterations = args.total_timesteps // batch_size
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, eps=1e-5)
     buffer = GNNRolloutBuffer(T, n_envs, n_p, n_e, device)
+    buffer.strip_anchor = args.anchor_free
     print(f"PPO: {n_iterations} iters, batch={batch_size}, "
           f"~{n_iterations/len(train_split):.1f} visits/graph")
 
     os.makedirs(args.save_dir, exist_ok=True)
     snapshot = {
-        "variant": "gnn_pointer", "dataset": "osm_traintest", "split": "train",
+        "variant": "gnn_pointer", "anchor_free": args.anchor_free,
+        "separate_critic": args.separate_critic, "backbone": args.backbone,
+        "dataset": "osm_traintest", "split": "train",
         "n_train_graphs": len(train_split), "global_max_actions": gmax,
         "n_pursuers": n_p, "n_evaders": n_e, "max_steps": args.max_steps,
         "obs_radius": 0, "evader_avoid_pendant": True, "evader_strategy": "flee",
@@ -251,8 +289,49 @@ def main():
     with open(os.path.join(args.save_dir, "config.json"), "w") as f:
         json.dump(snapshot, f, indent=2)
 
-    # --- PPO loop with round-robin graph swap (mirrors train_multigraph_loop) ---
-    cur_idx = 0
+    # --- Crash recovery: resume from the newest rolling ckpt_step*.pt ---
+    # (model/optimizer/iteration/global_step/torch RNG; env RNG restarts fresh,
+    # so post-resume rollouts differ from an uninterrupted run but training is
+    # statistically equivalent. Graph rotation realigns via the computed index.)
+    start_iter, global_step = 0, 0
+    if args.resume:
+        steps_found = sorted(
+            glob.glob(os.path.join(args.save_dir, "ckpt_step*.pt")),
+            key=lambda p_: int(re.search(r"ckpt_step(\d+)", p_).group(1)),
+        )
+        if steps_found:
+            blob = torch.load(steps_found[-1], map_location=device, weights_only=False)
+            model.load_state_dict(blob["model_state_dict"])
+            optimizer.load_state_dict(blob["optimizer_state_dict"])
+            start_iter = int(blob["iteration"]) + 1     # saved AFTER finishing that iter
+            global_step = int(blob["global_step"])
+            # Best-effort RNG restore (mirrors PPOTrainer.load_checkpoint): a
+            # state loaded under a different device layout must never block
+            # the weights/optimizer restore.
+            try:
+                rng = blob.get("torch_rng_state")
+                if rng is not None:
+                    torch.set_rng_state(
+                        rng.cpu().to(torch.uint8) if hasattr(rng, "cpu") else rng)
+            except Exception as e:  # noqa: BLE001
+                print(f"[resume] could not restore CPU RNG state: {e}")
+            try:
+                cuda_rng = blob.get("cuda_rng_state")
+                if cuda_rng is not None and torch.cuda.is_available():
+                    torch.cuda.set_rng_state_all(
+                        [s.cpu().to(torch.uint8) if hasattr(s, "cpu") else s
+                         for s in cuda_rng])
+            except Exception as e:  # noqa: BLE001
+                print(f"[resume] could not restore CUDA RNG state: {e}")
+            print(f"[resume] loaded {steps_found[-1]} -> continue at iteration "
+                  f"{start_iter} (global_step {global_step})")
+        else:
+            print("[resume] no ckpt_step*.pt in save_dir; starting fresh")
+
+    # --- PPO loop with round-robin graph swap (mirrors train_multigraph_loop).
+    # Graph index is COMPUTED per iteration (not incremented) so a resumed run
+    # realigns with the uninterrupted rotation schedule. ---
+    cur_idx = (start_iter // args.swap_every) % len(train_split)
     env.rebind_graph(train_split[cur_idx])
     env.reset()
 
@@ -267,13 +346,13 @@ def main():
     _set_graph()
     episode_rewards: list[float] = []
     episode_lengths: list[int] = []
-    global_step = 0
     t0 = time.time()
 
-    for iteration in range(n_iterations):
+    for iteration in range(start_iter, n_iterations):
         t_start = time.time()
-        if iteration > 0 and iteration % args.swap_every == 0:
-            cur_idx = (cur_idx + 1) % len(train_split)
+        want_idx = (iteration // args.swap_every) % len(train_split)
+        if want_idx != cur_idx:
+            cur_idx = want_idx
             env.rebind_graph(train_split[cur_idx])
             env.reset()
             _set_graph()
@@ -281,7 +360,7 @@ def main():
 
         buffer.reset()
         for _step in range(T):
-            obs = build_gnn_obs(env)
+            obs = build_gnn_obs(env, strip_anchor=args.anchor_free)
             ppos, epos, cap = env.pursuer_pos.clone(), env.evader_pos.clone(), env.captured.clone()
             with torch.no_grad():
                 actions, log_probs, _, v_sum = model.act(obs)
@@ -298,6 +377,7 @@ def main():
                     infos["terminal_captured"],
                     all_pairs_dist=env.all_pairs_dist if env.agent_dist_features else None,
                     agent_dist_norm=env._agent_dist_norm,
+                    strip_anchor=args.anchor_free,
                 )
                 with torch.no_grad():
                     tv = model.get_value(term_obs).squeeze(-1)
@@ -311,7 +391,7 @@ def main():
                 episode_lengths.extend(infos["episode_length"].tolist())
 
         with torch.no_grad():
-            last_value = model.get_value(build_gnn_obs(env))
+            last_value = model.get_value(build_gnn_obs(env, strip_anchor=args.anchor_free))
         buffer.compute_gae(last_value, args.gamma, args.gae_lambda)
 
         # ---- PPO update (mirrors PPOTrainer._ppo_update scalar path) ----
@@ -358,9 +438,25 @@ def main():
                   f"| ent={sum(ent_l)/len(ent_l):>5.3f} | kl={sum(kl_l)/len(kl_l):>6.4f} "
                   f"| clip={sum(cf_l)/len(cf_l):>5.3f}", flush=True)
 
+        # Rolling crash-recovery checkpoint (saved AFTER finishing this iter;
+        # resume continues at iteration+1). Removed once ckpt_final is written.
+        if args.save_interval > 0 and iteration > 0 and iteration % args.save_interval == 0:
+            path = os.path.join(args.save_dir, f"ckpt_step{global_step}.pt")
+            torch.save({
+                "model_state_dict": model.state_dict(),
+                "optimizer_state_dict": optimizer.state_dict(),
+                "iteration": iteration, "global_step": global_step,
+                "torch_rng_state": torch.get_rng_state(),
+                "cuda_rng_state": (torch.cuda.get_rng_state_all()
+                                   if torch.cuda.is_available() else None),
+            }, path)
+            print(f"  -> saved crash-recovery checkpoint: {path}", flush=True)
+
     elapsed = time.time() - t0
     torch.save({"model_state_dict": model.state_dict(), "global_step": global_step,
                 "iteration": n_iterations}, os.path.join(args.save_dir, "ckpt_final.pt"))
+    for pth in glob.glob(os.path.join(args.save_dir, "ckpt_step*.pt")):
+        os.remove(pth)
     snapshot["train_wallclock_s"] = round(elapsed, 1)
     snapshot["gpu_name"] = (torch.cuda.get_device_name(device)
                             if device.type == "cuda" else "cpu")

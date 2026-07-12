@@ -4,7 +4,7 @@
 # with --gen -> completes the 3-seed "+agent-dist" GNN row for tab:osm-ablation.
 # Launch ONLY after the evader work has freed GPUs 1 and 2. Resumable.
 set -u
-cd "$(git rev-parse --show-toplevel)"
+cd /home/zdw/codefiles/marl/gpe_mat
 export PYTHONUNBUFFERED=1
 ARGS="--agent_dist_features --total_timesteps 50000000 --d_model 128 --n_layers 3 \
 --max_steps 500 --step_penalty 0.02 --gamma 0.995 --n_pursuers 3 --n_evaders 5"

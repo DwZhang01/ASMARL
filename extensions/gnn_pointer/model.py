@@ -24,6 +24,19 @@ Obs (built by gnn_obs.build_gnn_obs from a VecGraphPursuitEvasionEnv):
     cand_idx      : (B*n_p, A)  each pursuer's candidate node ids (= padded_adj[pos])
     cand_mask     : (B*n_p, A)  True = PADDED/invalid candidate (matches env layout)
     agent_pos     : (B, n_agents)  node id of each agent (for the value sum)
+
+Implementation note (2026-07-02, profiled in profile_gnn.py / report_gnn_profile.md):
+the mean aggregation runs as a SPARSE row-normalized matmul h <- D^-1 (A [+I]) h
+instead of the original dense ``h[:, padded_adj]`` gather.  Mathematically
+identical (same masked mean over valid slots, incl. the self slot when
+allow_stay; forward diff ~1e-7, per-parameter grad diff ~3e-7 = fp32 roundoff,
+NOT bit-identical -- summation order differs), but it never materializes the
+(B, N, A, d) neighbor tensor and is insensitive to the pool-wide padding width
+A, which cut the PPO update 5-8x and peak VRAM ~5x on the OSM pools.  The
+(agg, agg^T) matrices are built once per graph and cached on tensor identity of
+(padded_adj, valid_mask) -- hot-swap via rebind_graph naturally invalidates.
+Checkpoints are unaffected (identical parameters); ``GraphSAGELayer.forward``
+keeps the reference gather implementation for A/B checks.
 """
 from __future__ import annotations
 
@@ -34,7 +47,13 @@ from torch.distributions import Categorical
 
 
 class GraphSAGELayer(nn.Module):
-    """Mean-aggregator GraphSAGE layer, batched over envs on a shared graph."""
+    """Mean-aggregator GraphSAGE layer, batched over envs on a shared graph.
+
+    ``forward`` is the original dense-gather reference implementation; the
+    production encoders aggregate via :class:`_SpmmAgg` and use this module
+    only as the ``lin_self`` / ``lin_neigh`` parameter container (state_dict
+    layout unchanged).
+    """
 
     def __init__(self, d_in: int, d_out: int):
         super().__init__()
@@ -51,6 +70,120 @@ class GraphSAGELayer(nn.Module):
         return self.lin_self(h) + self.lin_neigh(agg)
 
 
+# =============================================================================
+# Sparse aggregation (exact replacement of the dense-gather masked mean)
+# =============================================================================
+
+def build_agg_matrices(padded_adj: torch.Tensor, valid_mask: torch.Tensor
+                       ) -> tuple[torch.Tensor, torch.Tensor]:
+    """Row-normalized aggregation matrix D^-1 (A [+ I]) over the VALID slots of
+    the padded adjacency (slot 0 = self when allow_stay), matching
+    :meth:`GraphSAGELayer.forward`'s masked mean exactly.
+
+    Returns:
+        (agg, agg_t) as sparse CSR (COO fallback if CSR spmm is unavailable);
+        ``agg_t`` backs the explicit spmm backward.
+    """
+    N, A = padded_adj.shape
+    dev = padded_adj.device
+    rows = torch.arange(N, device=dev).unsqueeze(1).expand(N, A)[valid_mask]
+    cols = padded_adj[valid_mask]
+    deg = valid_mask.sum(dim=1).clamp(min=1).to(torch.float32)
+    vals = (1.0 / deg).unsqueeze(1).expand(N, A)[valid_mask]
+
+    def _mk(r, c):
+        m = torch.sparse_coo_tensor(
+            torch.stack([r, c]), vals, (N, N), device=dev).coalesce()
+        try:
+            csr = m.to_sparse_csr()
+            torch.sparse.mm(csr, torch.empty(N, 1, device=dev))
+            return csr
+        except Exception:
+            return m
+
+    return _mk(rows, cols), _mk(cols, rows)
+
+
+class _SpmmAgg(torch.autograd.Function):
+    """``agg @ x`` with an explicit fp32 backward (``agg^T @ grad``): keeps
+    cuSPARSE inputs single-dtype even if an autocast context wraps the caller."""
+
+    @staticmethod
+    def forward(ctx, agg, agg_t, x):
+        ctx.agg_t = agg_t
+        ctx.xdtype = x.dtype
+        return torch.sparse.mm(agg, x.float())
+
+    @staticmethod
+    def backward(ctx, gout):
+        gx = torch.sparse.mm(ctx.agg_t, gout.float()).to(ctx.xdtype)
+        return None, None, gx
+
+
+class _GraphAggCache:
+    """Single-slot (agg, agg^T) cache keyed on tensor IDENTITY of
+    (padded_adj, valid_mask).  Pool entries are distinct long-lived tensors, so
+    ``rebind_graph`` / ``set_graph`` swaps invalidate naturally; rebuilding
+    costs ~1 ms once per graph swap.  Held as a plain attribute -- never enters
+    the state_dict."""
+
+    __slots__ = ("agg", "agg_t", "_adj", "_mask")
+
+    def __init__(self):
+        self.agg = self.agg_t = self._adj = self._mask = None
+
+    def get(self, padded_adj: torch.Tensor, valid_mask: torch.Tensor):
+        if self._adj is not padded_adj or self._mask is not valid_mask:
+            self.agg, self.agg_t = build_agg_matrices(padded_adj, valid_mask)
+            self._adj, self._mask = padded_adj, valid_mask
+        return self.agg, self.agg_t
+
+
+def sage_encode(input_proj: nn.Linear, layers: nn.ModuleList, norms: nn.ModuleList,
+                drop: nn.Dropout, agg_cache: _GraphAggCache,
+                node_features: torch.Tensor, padded_adj: torch.Tensor,
+                valid_mask: torch.Tensor) -> torch.Tensor:
+    """Shared residual GraphSAGE encoder with sparse aggregation.
+
+    Node-major (N, B, d) internally so the per-layer spmm is a free reshape;
+    one transpose in, one (view) transpose out.  Returns (B, N, d).
+    """
+    agg, agg_t = agg_cache.get(padded_adj, valid_mask)
+    B, N, _ = node_features.shape
+    h = input_proj(node_features).transpose(0, 1).contiguous()   # (N, B, d)
+    d = h.size(-1)
+    for layer, norm in zip(layers, norms):
+        hn = norm(h)
+        aggn = _SpmmAgg.apply(agg, agg_t, hn.reshape(N, B * d)).view(N, B, d)
+        h = h + drop(F.gelu(layer.lin_self(hn) + layer.lin_neigh(aggn)))
+    return h.transpose(0, 1)                                     # (B, N, d) view
+
+
+def _make_backbone_layers(backbone: str, d_model: int, n_layers: int) -> nn.ModuleList:
+    """Layer stack for the chosen GNN backbone (trunk-family ablation).
+
+    ``sage`` (default, headline) = GraphSAGELayer (SpMM fast path); ``gcn`` /
+    ``gin`` / ``gat`` = the alternative aggregators of backbones.py, driven by
+    the dense-gather ``generic_encode``.
+    """
+    if backbone == "sage":
+        return nn.ModuleList([GraphSAGELayer(d_model, d_model) for _ in range(n_layers)])
+    from extensions.gnn_pointer.backbones import BACKBONES
+    cls = BACKBONES[backbone]
+    return nn.ModuleList([cls(d_model, d_model) for _ in range(n_layers)])
+
+
+def _encode_backbone(backbone, input_proj, layers, norms, drop, agg_cache,
+                     node_features, padded_adj, valid_mask):
+    """Dispatch to the SAGE SpMM encoder or the generic dense-gather encoder."""
+    if backbone == "sage":
+        return sage_encode(input_proj, layers, norms, drop, agg_cache,
+                           node_features, padded_adj, valid_mask)
+    from extensions.gnn_pointer.backbones import generic_encode
+    return generic_encode(input_proj, layers, norms, drop,
+                          node_features, padded_adj, valid_mask)
+
+
 class GNNPointerModel(nn.Module):
     """GraphSAGE encoder (centralized critic) + pointer actor over neighbors.
 
@@ -59,16 +192,16 @@ class GNNPointerModel(nn.Module):
     """
 
     def __init__(self, d_anchor: int, d_model: int = 128, n_layers: int = 3,
-                 dropout: float = 0.0, agent_dist_features: bool = False):
+                 dropout: float = 0.0, agent_dist_features: bool = False,
+                 backbone: str = "sage"):
         super().__init__()
         self.d_anchor = d_anchor
         self.d_model = d_model
         self.agent_dist_features = agent_dist_features
+        self.backbone = backbone
         d_in = d_anchor + (8 if agent_dist_features else 4)
         self.input_proj = nn.Linear(d_in, d_model)
-        self.layers = nn.ModuleList(
-            [GraphSAGELayer(d_model, d_model) for _ in range(n_layers)]
-        )
+        self.layers = _make_backbone_layers(backbone, d_model, n_layers)
         self.norms = nn.ModuleList([nn.LayerNorm(d_model) for _ in range(n_layers)])
         self.drop = nn.Dropout(dropout)
         self.value_head = nn.Sequential(
@@ -79,33 +212,36 @@ class GNNPointerModel(nn.Module):
             nn.LayerNorm(d_model), nn.Linear(d_model, d_model // 2), nn.GELU(),
             nn.Linear(d_model // 2, 1),
         )
+        self._agg_cache = _GraphAggCache()
 
     # ---- encoder ----
     def encode(self, node_features, padded_adj, valid_mask) -> torch.Tensor:
-        h = self.input_proj(node_features)                       # (B, N, d)
-        for layer, norm in zip(self.layers, self.norms):
-            h = h + self.drop(F.gelu(layer(norm(h), padded_adj, valid_mask)))  # residual
-        return h
+        return _encode_backbone(
+            self.backbone, self.input_proj, self.layers, self.norms, self.drop,
+            self._agg_cache, node_features, padded_adj, valid_mask)
 
     # ---- shared forward: returns node embeddings, v_sum, action_logits ----
     def _forward(self, obs) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         h = self.encode(obs["node_features"], obs["padded_adj"], obs["valid_mask"])
-        B, N, d = h.shape
+        B = h.size(0)
         n_p = obs["n_pursuers"]
+        dev = h.device
 
         # value = sum of per-node values over the agent-occupied nodes (mirrors
-        # ASMAT's V_sum over agent tokens).
-        v_node = self.value_head(h)                              # (B, N, 1)
+        # ASMAT's V_sum over agent tokens); the head runs on the GATHERED agent
+        # embeddings only, not all N nodes.
         agent_pos = obs["agent_pos"]                             # (B, n_agents)
-        v_agents = v_node.squeeze(-1).gather(1, agent_pos)       # (B, n_agents)
-        v_sum = v_agents.sum(dim=1, keepdim=True)                # (B, 1)
+        benv = torch.arange(B, device=dev).unsqueeze(1).expand_as(agent_pos)
+        v_sum = self.value_head(h[benv, agent_pos]).squeeze(-1).sum(
+            dim=1, keepdim=True)                                 # (B, 1)
 
-        # pointer: score each pursuer's candidate (neighbor) nodes.
-        h_exp = h.repeat_interleave(n_p, dim=0)                  # (B*n_p, N, d)
-        # padded action slots are -1 in padded_adj; clamp for the gather (these
-        # slots are masked to -inf below via cand_mask, so the value is unused).
+        # pointer: score each pursuer's candidate (neighbor) nodes.  Padded
+        # action slots are -1 in cand_idx; clamp for the indexing (masked to
+        # -inf below via cand_mask, so the value is unused).
         cand_idx = obs["cand_idx"].clamp(min=0)                  # (B*n_p, A)
-        cand_emb = h_exp.gather(1, cand_idx.unsqueeze(-1).expand(-1, -1, d))  # (B*n_p, A, d)
+        env_of = (torch.arange(B * n_p, device=dev) // n_p
+                  ).unsqueeze(1).expand_as(cand_idx)
+        cand_emb = h[env_of, cand_idx]                           # (B*n_p, A, d)
         logits = self.action_head(cand_emb).squeeze(-1)          # (B*n_p, A)
 
         cand_mask = obs.get("cand_mask")
@@ -131,5 +267,8 @@ class GNNPointerModel(nn.Module):
 
     def get_value(self, obs) -> torch.Tensor:
         h = self.encode(obs["node_features"], obs["padded_adj"], obs["valid_mask"])
-        v_node = self.value_head(h).squeeze(-1)                  # (B, N)
-        return v_node.gather(1, obs["agent_pos"]).sum(dim=1, keepdim=True)  # (B,1)
+        agent_pos = obs["agent_pos"]                             # (B, n_agents)
+        benv = torch.arange(h.size(0), device=h.device
+                            ).unsqueeze(1).expand_as(agent_pos)
+        return self.value_head(h[benv, agent_pos]).squeeze(-1).sum(
+            dim=1, keepdim=True)                                 # (B, 1)

@@ -28,9 +28,18 @@ _REAL = os.path.dirname(os.path.dirname(os.path.abspath(osm_pool.__file__)))  # 
 
 
 def set_dataset(name: str) -> str | None:
-    """Point osm_pool at held-out / large / huge; return a cache prefix or None."""
+    """Point osm_pool at held-out / large / huge / finaltest; return cache prefix."""
     if name == "heldout":
         return None
+    if name.startswith("ft_"):
+        # fresh final-test split (dataset_finaltest/{small,medium,large}); reuses
+        # the prebuilt L=50 test caches in /data/zdw/ft_cache.
+        scale = name[3:]
+        d = os.path.join(_REAL, "dataset_finaltest", scale)
+        osm_pool.DATASET_DIR = d
+        osm_pool.MANIFEST = os.path.join(d, "manifest.csv")
+        osm_pool.GRAPHS_DIR = os.path.join(d, "graphs")
+        return os.path.join("/data/zdw/ft_cache", f"{scale}_pool")
     d = os.path.join(_REAL, f"dataset_{name}")
     osm_pool.DATASET_DIR = d
     osm_pool.MANIFEST = os.path.join(d, "manifest.csv")
@@ -68,7 +77,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--pursuer_ckpt", default="checkpoints/osm_asmat_agentdist_s0")
     p.add_argument("--evader_ckpt", required=True)
-    p.add_argument("--dataset", choices=["heldout", "large", "huge"], required=True)
+    p.add_argument("--dataset", required=True,
+                   choices=["heldout", "large", "huge", "ft_small", "ft_medium", "ft_large"])
     p.add_argument("--device", default="cuda")
     p.add_argument("--n_episodes", type=int, default=16)
     p.add_argument("--out", default=None)
