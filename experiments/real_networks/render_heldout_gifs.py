@@ -224,11 +224,16 @@ def main():
     p.add_argument("--device", default="cuda")
     p.add_argument("--out_dir", default="experiments/real_networks/out_agentdist_gifs")
     p.add_argument("--cities", nargs="+", default=DEFAULT_CITIES)
+    p.add_argument("--comps", default=None,
+                   help="comma list of compositions like '3v1,3v5,5v5'; "
+                        "default = DEFAULT_COMPS")
     p.add_argument("--seed", type=int, default=3)
     p.add_argument("--max_steps", type=int, default=300)
     p.add_argument("--max_frames", type=int, default=110)
     p.add_argument("--fps", type=int, default=6)
     args = p.parse_args()
+    comps = DEFAULT_COMPS if not args.comps else [
+        tuple(int(x) for x in c.lower().split("v")) for c in args.comps.split(",")]
     device = torch.device(args.device)
     os.makedirs(args.out_dir, exist_ok=True)
 
@@ -247,7 +252,7 @@ def main():
         torch.manual_seed(args.seed)
         xy = real_xy(name, adj, layouts)
         print(f"[{name}] n={len(adj)} coords loaded")
-        for (n_p, n_e) in DEFAULT_COMPS:
+        for (n_p, n_e) in comps:
             render_gif(name, adj, xy, model, cfg, n_p, n_e, args.seed, args, device)
 
 

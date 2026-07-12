@@ -66,6 +66,12 @@ def parse_args():
     p.add_argument("--no_local_occ", action="store_true",
                    help="Ablation: zero the pursuer_nearby/evader_nearby (local "
                         "occupancy) feature columns everywhere.")
+    p.add_argument("--sensing_radius", type=int, default=None,
+                   help="Level A: train under limited evader sensing (last-seen "
+                        "belief, team-shared k-hop). Default None = fully informed.")
+    p.add_argument("--staleness_features", action="store_true",
+                   help="append [visible_now, time_since_seen/diam] columns "
+                        "(meaningful with --sensing_radius; +2 input dims).")
     p.add_argument("--agent_dist_features", action="store_true",
                    help="Append 4 aggregate agent-distance columns to every "
                         "per-vertex feature row: [d_min_pursuer, d_min_evader, "
@@ -120,8 +126,14 @@ def main():
         step_penalty=args.step_penalty, capture_reward=args.capture_reward,
         all_captured_bonus=args.all_captured_bonus, fixed_n_map_slots=n_map,
         agent_dist_features=args.agent_dist_features,
+        sensing_radius=args.sensing_radius,
+        staleness_features=args.staleness_features,
         seed=args.seed,
     )
+    if args.sensing_radius is not None:
+        print(f"[LevelA] limited sensing k={args.sensing_radius} "
+              f"(last-seen belief), staleness_features={args.staleness_features}; "
+              f"flee opponent stays fully informed")
     print(f"Env: d_anchor={env.d_anchor} feat_dim={env.feat_dim} "
           f"agent_dist_features={env.agent_dist_features} "
           f"max_actions={env.max_actions} uses_agent_mask={env.uses_agent_mask} "
@@ -140,6 +152,7 @@ def main():
         mask_stay=args.no_stay,
         zero_local_occupancy=args.no_local_occ,
         agent_dist_features=args.agent_dist_features,
+        staleness_features=args.staleness_features,
     )
     n_params = sum(p.numel() for p in model.parameters())
     print(f"=== {common.VARIANT_LABEL[args.variant]} on OSM === {n_params:,} params")
@@ -176,6 +189,8 @@ def main():
         "disable_agent_id": args.no_agent_id, "mask_stay": args.no_stay,
         "zero_local_occupancy": args.no_local_occ,
         "agent_dist_features": args.agent_dist_features,
+        "sensing_radius": args.sensing_radius,
+        "staleness_features": args.staleness_features,
         "gamma": args.gamma, "seed": args.seed,
         "total_timesteps": args.total_timesteps, "n_params": n_params,
     }

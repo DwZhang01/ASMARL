@@ -4,7 +4,7 @@
 # whose ckpt_final / eval JSON already exists is skipped. Identical config to s0
 # (osm_asmat_agentdist_s0) except --seed. Run from the worktree root.
 set -u
-cd "$(git rev-parse --show-toplevel)"
+cd /home/zdw/codefiles/marl/gpe_mat_agentdist
 export PYTHONUNBUFFERED=1
 export CUDA_VISIBLE_DEVICES=4
 

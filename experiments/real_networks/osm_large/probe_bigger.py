@@ -17,7 +17,7 @@ import tempfile
 import networkx as nx
 import osmnx as ox
 
-OSMIUM = os.environ.get("OSMIUM", "osmium")  # osmium binary (or set $OSMIUM)
+OSMIUM = "/home/zdw/miniconda3/envs/osmtools/bin/osmium"
 CONSOLIDATE_TOL_M = 15
 
 

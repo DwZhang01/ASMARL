@@ -49,9 +49,16 @@ def main():
     p.add_argument("--comps", default="",
                    help="Extra comma-separated compositions to eval zero-shot, "
                         "e.g. '2v1,4v1'. Stored as gen_<g>v<e> in the results JSON.")
+    p.add_argument("--dataset_dir", default=None,
+                   help="explicit dataset dir (e.g. dataset_finaltest/small); test-only, overrides default pool.")
+    p.add_argument("--pool_cache", default=None,
+                   help="pool cache base (base + _test_L50.pt); with --dataset_dir avoids default cache + races.")
+    p.add_argument("--strategies", default="Trained,Hungarian,Greedy,Random",
+                   help="comma-separated; 'Trained' alone skips the slow classical baselines.")
     p.add_argument("--out", default=None)
     args = p.parse_args()
     device = torch.device(args.device)
+    strats = [s for s in args.strategies.split(",") if s]
 
     with open(os.path.join(args.ckpt_dir, "config.json")) as f:
         cfg0 = json.load(f)
@@ -62,8 +69,22 @@ def main():
 
     # Train pool supplies the K-width init graph for env construction; test pool is
     # what we evaluate on (re-padded to K so it can rebind into the K-width env).
-    train_pool, ktrain = build_osm_pool("train", n_landmarks=common.N_LANDMARKS, device="cpu")
-    test_pool, ktest = build_osm_pool("test", n_landmarks=common.N_LANDMARKS, device="cpu")
+    cache = None
+    if args.dataset_dir:
+        # Keep the ORIGINAL train pool for the K-width init graph (the MaskedMAPPO
+        # head is fixed at that K), then point the loader at the fresh dir for the
+        # TEST entries only.
+        train_pool, ktrain = build_osm_pool("train", n_landmarks=common.N_LANDMARKS, device="cpu")
+        import experiments.real_networks.osm_traintest.osm_pool as _op
+        _op.DATASET_DIR = args.dataset_dir
+        _op.MANIFEST = os.path.join(args.dataset_dir, "manifest.csv")
+        _op.GRAPHS_DIR = os.path.join(args.dataset_dir, "graphs")
+        cache = args.pool_cache or os.path.join(args.dataset_dir, "pool")
+        test_pool, ktest = build_osm_pool("test", n_landmarks=common.N_LANDMARKS,
+                                          device="cpu", cache_path=cache + "_test_L50.pt")
+    else:
+        train_pool, ktrain = build_osm_pool("train", n_landmarks=common.N_LANDMARKS, device="cpu")
+        test_pool, ktest = build_osm_pool("test", n_landmarks=common.N_LANDMARKS, device="cpu")
     K = max(K, ktrain, ktest)
     print(f"[eval] OSM test pool: {report(test_pool)} | eval action width K={K}")
     train_pool = common.entries_to(train_pool, device)
@@ -81,7 +102,7 @@ def main():
 
     base = run_eval(model, cfg, train_pool, K, test_entries, device,
                     n_pursuers=n_p, n_evaders=n_e, n_episodes=args.n_episodes,
-                    strategies=["Trained", "Hungarian", "Greedy", "Random"])
+                    strategies=strats)
     _print_table(f"OSM held-out test ({tag})", base, n_p, n_e)
     results[f"base_{n_p}v{n_e}"] = base
 
@@ -92,7 +113,7 @@ def main():
         for gp, ge in [(3, 1), (3, 7), (5, 5)]:
             agg = run_eval(model, cfg, train_pool, K, test_entries, device,
                            n_pursuers=gp, n_evaders=ge, n_episodes=args.n_episodes,
-                           strategies=["Trained", "Hungarian", "Greedy", "Random"])
+                           strategies=strats)
             _print_table(f"OSM agent-count generalization ({tag})", agg, gp, ge)
             results[f"gen_{gp}v{ge}"] = agg
 
@@ -100,7 +121,7 @@ def main():
         gp, ge = (int(x) for x in spec.lower().split("v"))
         agg = run_eval(model, cfg, train_pool, K, test_entries, device,
                        n_pursuers=gp, n_evaders=ge, n_episodes=args.n_episodes,
-                       strategies=["Trained", "Hungarian", "Greedy", "Random"])
+                       strategies=strats)
         _print_table(f"OSM extra composition ({tag})", agg, gp, ge)
         results[f"gen_{gp}v{ge}"] = agg
 

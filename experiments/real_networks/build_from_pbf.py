@@ -54,7 +54,7 @@ from build_dataset_large import (CITIES_CSV, GRAPHS, MIN_CC_FRAC, N_MAX,
 PBF_DIR = "/data/zdw/osm_pbf"
 CITY_OSM_DIR = os.path.join(PBF_DIR, "cities")     # per-city bbox .osm cuts
 DRIVE_DIR = os.path.join(PBF_DIR, "drive")         # drive-filtered continent pbf
-OSMIUM = os.environ.get("OSMIUM", "osmium")  # osmium binary (or set $OSMIUM)
+OSMIUM = "/home/zdw/miniconda3/envs/osmtools/bin/osmium"
 
 RADIUS_EXTRACT = 5000          # generous bbox half-size (m); covers sparse cities
 CONSOLIDATE_TOL_M = 15

@@ -35,8 +35,8 @@ from compare_strategies import (  # noqa: E402
     evaluate_strategy, make_model_strategy)
 from experiments.real_networks.osm_traintest import osm_pool  # noqa: E402
 
-# dataset_huge is regeneratable (see build scripts); resolve relative to this file.
-HUGE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dataset_huge")
+# dataset_huge lives in the MAIN repo (untracked); read it by absolute path.
+HUGE_DIR = "/home/zdw/codefiles/marl/gpe_mat/experiments/real_networks/dataset_huge"
 osm_pool.DATASET_DIR = HUGE_DIR
 osm_pool.MANIFEST = os.path.join(HUGE_DIR, "manifest.csv")
 osm_pool.GRAPHS_DIR = os.path.join(HUGE_DIR, "graphs")

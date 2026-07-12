@@ -169,6 +169,8 @@ def build_env(
     all_captured_bonus: float = 5.0,
     fixed_n_map_slots: int | None = None,
     agent_dist_features: bool = False,
+    sensing_radius: int | None = None,
+    staleness_features: bool = False,
     seed: int = 0,
 ) -> VecGraphPursuitEvasionEnv:
     """Build the env on the pool graph with the largest native ``max_actions``.
@@ -198,6 +200,8 @@ def build_env(
         landmark_strategy=LANDMARK_STRATEGY,
         normalize_distances=True,
         agent_dist_features=agent_dist_features,
+        sensing_radius=sensing_radius,
+        staleness_features=staleness_features,
         device=device,
         seed=seed,
     )
@@ -230,7 +234,8 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
                 history_window: int = 0, history_query_mode: str = "full",
                 disable_agent_id: bool = False, mask_stay: bool = False,
                 zero_local_occupancy: bool = False,
-                agent_dist_features: bool = False):
+                agent_dist_features: bool = False,
+                staleness_features: bool = False):
     """Instantiate one of the three actors with a shared encoder configuration.
 
     ``history_window > 0`` swaps the centralized encoder for the cross-timestep
@@ -256,8 +261,14 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
             mask_stay=mask_stay,
             zero_local_occupancy=zero_local_occupancy,
             agent_dist_features=agent_dist_features,
+            staleness_features=staleness_features,
         )
     elif variant == "mat":
+        if staleness_features:
+            raise NotImplementedError(
+                "staleness_features not wired for the autoregressive 'mat' "
+                "variant yet; run it for asmat."
+            )
         model = AutoregressiveMATScore(
             d_anchor=env.d_anchor, d_model=d_model, n_heads=n_heads,
             n_encoder_layers=n_encoder_layers,
@@ -283,6 +294,10 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
             raise NotImplementedError(
                 "agent_dist_features not wired for mappo_mask (its slot-MLP head "
                 "sizes K*d_anchor+... separately); run it for asmat / mat."
+            )
+        if staleness_features:
+            raise NotImplementedError(
+                "staleness_features not wired for mappo_mask; run it for asmat."
             )
         model = MaskedMAPPOModel(
             d_anchor=env.d_anchor, K=env.max_actions, d_model=d_model,

@@ -50,6 +50,7 @@ def load_model_and_config(ckpt_dir: str, env, device):
         mask_stay=cfg.get("mask_stay", False),
         zero_local_occupancy=cfg.get("zero_local_occupancy", False),
         agent_dist_features=cfg.get("agent_dist_features", False),  # False for non-AD ckpts
+        staleness_features=cfg.get("staleness_features", False),    # False for pre-Level-A ckpts
     )
     ckpt_path = os.path.join(ckpt_dir, "ckpt_final.pt")
     blob = torch.load(ckpt_path, map_location=device, weights_only=False)
@@ -59,9 +60,14 @@ def load_model_and_config(ckpt_dir: str, env, device):
 
 
 def build_eval_env(full_pool, gmax, cfg, *, n_pursuers, n_evaders, n_envs,
-                   test_entries, device):
+                   test_entries, device, sensing_radius=None,
+                   evader_strategy="flee"):
     """Env whose max_actions == training K (built on the global-max graph), with
-    n_map_slots wide enough for every test graph."""
+    n_map_slots wide enough for every test graph.
+
+    ``sensing_radius`` (default None = fully informed, the training protocol)
+    switches the env to the last-seen-belief limited-sensing eval protocol; it
+    applies to the learned policy and heuristic baselines alike."""
     gmax_idx = max(range(len(full_pool)),
                    key=lambda i: full_pool[i]["native_max_actions"])
     build_split = common.entries_to([full_pool[gmax_idx]], device)
@@ -72,10 +78,13 @@ def build_eval_env(full_pool, gmax, cfg, *, n_pursuers, n_evaders, n_envs,
         build_split, gmax,
         n_pursuers=n_pursuers, n_evaders=n_evaders, n_envs=n_envs,
         max_steps=cfg["max_steps"], device=device, obs_radius=cfg["obs_radius"],
-        evader_avoid_pendant=cfg["evader_avoid_pendant"], evader_strategy="flee",
+        evader_avoid_pendant=cfg["evader_avoid_pendant"],
+        evader_strategy=evader_strategy,
         step_penalty=cfg["step_penalty"], capture_reward=cfg["capture_reward"],
         all_captured_bonus=cfg["all_captured_bonus"],
         agent_dist_features=cfg.get("agent_dist_features", False),
+        sensing_radius=sensing_radius,
+        staleness_features=cfg.get("staleness_features", False),
         fixed_n_map_slots=n_map, seed=0,
     )
     return env
@@ -134,11 +143,14 @@ def make_history_model_strategy(env, model, deterministic: bool = False):
 
 
 def run_eval(model, cfg, full_pool, gmax, test_entries, device, *,
-             n_pursuers, n_evaders, n_episodes, strategies, rng_base=12345):
+             n_pursuers, n_evaders, n_episodes, strategies, rng_base=12345,
+             sensing_radius=None, evader_strategy="flee"):
     """Evaluate the listed strategies on every test graph with matched starts."""
     env = build_eval_env(full_pool, gmax, cfg, n_pursuers=n_pursuers,
                          n_evaders=n_evaders, n_envs=n_episodes,
-                         test_entries=test_entries, device=device)
+                         test_entries=test_entries, device=device,
+                         sensing_radius=sensing_radius,
+                         evader_strategy=evader_strategy)
     max_steps = cfg["max_steps"]
     per_graph: dict[str, list[dict]] = {s: [] for s in strategies}
 

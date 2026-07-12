@@ -4,7 +4,7 @@ Panels: value loss, policy entropy, approx KL, clip fraction, episode reward
 (biased -- only all-capture episodes are recorded under swap_every=1), and
 episode length. New file; reads only the log, edits nothing.
 
-    python -m experiments.real_networks.osm_large.plot_curves_large \\
+    /home/zdw/miniconda3/bin/python -m experiments.real_networks.osm_large.plot_curves_large \\
         --log checkpoints/osm_large_asmat_s0/train.log \\
         --out experiments/real_networks/out/osm_large/training_curves.png
 """
