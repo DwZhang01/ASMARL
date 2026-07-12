@@ -1,0 +1,4 @@
+# Regeneratable artifacts (run_all.sh / fjsp scripts rebuild from the code).
+__pycache__/
+*.pyc
+outputs*/
