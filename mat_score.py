@@ -111,14 +111,22 @@ class MultiHeadAttention(nn.Module):
         K = self.W_K(key).view(B, -1, H, d_k).transpose(1, 2)
         V = self.W_V(value).view(B, -1, H, d_k).transpose(1, 2)
 
-        scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(d_k)
+        # Fused scaled-dot-product attention (dispatches to FlashAttention /
+        # memory-efficient kernels): computes the SAME masked softmax attention
+        # WITHOUT materializing the (B, H, seq_q, seq_k) score matrix, so memory
+        # is O(seq) rather than O(seq^2). This is what makes long token
+        # sequences (large obs_radius map-token blocks) feasible. The additive
+        # float mask (-inf on ignored keys) exactly reproduces the previous
+        # masked_fill(-inf)-before-softmax, including the all-masked-row -> NaN
+        # behavior that downstream guards already handle. A boolean input `mask`
+        # (True = IGNORE) is converted to that additive form.
+        attn_mask = None
         if mask is not None:
-            scores = scores.masked_fill(mask, float("-inf"))
-
-        attn = F.softmax(scores, dim=-1)
-        attn = self.dropout(attn)
-
-        out = torch.matmul(attn, V)  # (B, H, seq_q, d_k)
+            attn_mask = torch.zeros(mask.shape, dtype=Q.dtype, device=Q.device)
+            attn_mask = attn_mask.masked_fill(mask, float("-inf"))
+        out = F.scaled_dot_product_attention(
+            Q, K, V, attn_mask=attn_mask,
+            dropout_p=self.dropout.p if self.training else 0.0)
         out = out.transpose(1, 2).contiguous().view(B, -1, H * d_k)
         return self.W_O(out)
 
@@ -224,6 +232,7 @@ class CentralizedEncoder(nn.Module):
         dropout: float = 0.0,
         max_agents: int = 128,
         agent_dist_features: bool = False,
+        staleness_features: bool = False,
     ):
         super().__init__()
         self.d_model = d_model
@@ -233,7 +242,12 @@ class CentralizedEncoder(nn.Module):
         # anchor (d_anchor) + type (2) + pursuer_nearby (1) + evader_nearby (1),
         # plus 4 aggregate agent-distance columns when agent_dist_features is on.
         self.agent_dist_features = agent_dist_features
-        self.input_proj = nn.Linear(d_anchor + (8 if agent_dist_features else 4), d_model)
+        # staleness_features appends [visible_now, time_since_seen] (limited-
+        # sensing Level A); off => byte-identical input width.
+        self.staleness_features = staleness_features
+        self.input_proj = nn.Linear(
+            d_anchor + (8 if agent_dist_features else 4)
+            + (2 if staleness_features else 0), d_model)
 
         # Sinusoidal agent ID encoding (additive)
         self.agent_id_enc = SinusoidalAgentIDEncoding(d_model, max_agents)
@@ -375,6 +389,7 @@ class TemporalCentralizedEncoder(nn.Module):
         history_window: int = 1,
         query_mode: str = "full",
         agent_dist_features: bool = False,
+        staleness_features: bool = False,
     ):
         super().__init__()
         self.d_model = d_model
@@ -387,7 +402,12 @@ class TemporalCentralizedEncoder(nn.Module):
         #   are a FIXED memory (read-only) -> O(Ncur*L), cheaper but shallower
         #   (past frames are not contextualized / refined across layers).
         self.query_mode = query_mode
-        self.input_proj = nn.Linear(d_anchor + (8 if agent_dist_features else 4), d_model)
+        # staleness_features appends [visible_now, time_since_seen] (limited-
+        # sensing Level A); off => byte-identical input width.
+        self.staleness_features = staleness_features
+        self.input_proj = nn.Linear(
+            d_anchor + (8 if agent_dist_features else 4)
+            + (2 if staleness_features else 0), d_model)
         self.agent_id_enc = SinusoidalAgentIDEncoding(d_model, max_agents)
         # Temporal (recency) encoding over window positions 0..W-1 (W-1 = current).
         self.time_enc = SinusoidalAgentIDEncoding(d_model, self.history_window)
@@ -532,6 +552,7 @@ class DecentralizedDecoder(nn.Module):
         dropout: float = 0.0,
         max_agents: int = 128,
         agent_dist_features: bool = False,
+        staleness_features: bool = False,
     ):
         super().__init__()
         self.d_model = d_model
@@ -540,7 +561,12 @@ class DecentralizedDecoder(nn.Module):
 
         # anchor (d_anchor) + type (2) + pursuer_nearby (1) + evader_nearby (1),
         # plus 4 aggregate agent-distance columns when agent_dist_features is on.
-        self.input_proj = nn.Linear(d_anchor + (8 if agent_dist_features else 4), d_model)
+        # staleness_features appends [visible_now, time_since_seen] (limited-
+        # sensing Level A); off => byte-identical input width.
+        self.staleness_features = staleness_features
+        self.input_proj = nn.Linear(
+            d_anchor + (8 if agent_dist_features else 4)
+            + (2 if staleness_features else 0), d_model)
         self.agent_id_enc = SinusoidalAgentIDEncoding(d_model, max_agents)
 
         # Architectural-ablation switches (set by MATScore; defaults = full model).
@@ -693,6 +719,7 @@ class MATScore(nn.Module):
         mask_stay: bool = False,
         zero_local_occupancy: bool = False,
         agent_dist_features: bool = False,
+        staleness_features: bool = False,
     ):
         super().__init__()
         self.d_model = d_model
@@ -720,6 +747,7 @@ class MATScore(nn.Module):
                 history_window=self.history_window,
                 query_mode=history_query_mode,
                 agent_dist_features=agent_dist_features,
+                staleness_features=staleness_features,
             )
         else:
             self.encoder = CentralizedEncoder(
@@ -731,6 +759,7 @@ class MATScore(nn.Module):
                 dropout=dropout,
                 max_agents=max_agents,
                 agent_dist_features=agent_dist_features,
+                staleness_features=staleness_features,
             )
         self.decoder = DecentralizedDecoder(
             d_anchor=d_anchor,
@@ -742,6 +771,7 @@ class MATScore(nn.Module):
             dropout=dropout,
             max_agents=max_agents,
             agent_dist_features=agent_dist_features,
+            staleness_features=staleness_features,
         )
 
         # Architectural-ablation switches (default = full model => no-op). These

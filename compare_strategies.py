@@ -105,35 +105,41 @@ def all_pairs_bfs(adjacency: dict[int, list[int]]) -> tuple[torch.Tensor, torch.
     """
     N = len(adjacency)
     UNREACH = N  # sentinel
-    dist = np.full((N, N), UNREACH, dtype=np.int32)
-    next_step = np.empty((N, N), dtype=np.int32)
-    # Default: point to self (safe fallback for unreachable / same-node)
-    np.fill_diagonal(next_step, np.arange(N))
-    for u in range(N):
-        next_step[u, :] = u  # start: any target is "stay" unless reached
+    # Fast path: scipy.sparse.csgraph BFS (C) instead of a pure-Python per-source
+    # BFS loop, which is O(N*(N+E)) in interpreter time and dominates large-graph
+    # (n~7k) eval. Distances are identical to the BFS loop; next_step is derived
+    # vectorized as a shortest-path neighbor (any neighbor exactly one hop closer,
+    # which is what the greedy/Hungarian one-step movement needs).
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import shortest_path
 
-    for target in range(N):
-        # BFS from target, record distances and predecessors
-        d_from_target = np.full(N, UNREACH, dtype=np.int32)
-        d_from_target[target] = 0
-        parent = np.full(N, -1, dtype=np.int32)  # for reconstruction
-        queue = deque([target])
-        while queue:
-            v = queue.popleft()
-            for w in adjacency[v]:
-                if d_from_target[w] == UNREACH:
-                    d_from_target[w] = d_from_target[v] + 1
-                    parent[w] = v
-                    queue.append(w)
-        # dist_mat[:, target] = d_from_target (BFS from target is same as distance TO target on undirected graph)
-        dist[:, target] = d_from_target
-        # next_step from u toward target = parent chain: parent[u] is the
-        # neighbor of u that's one step closer to target.
-        for u in range(N):
-            if u == target or d_from_target[u] == UNREACH:
-                next_step[u, target] = u  # stay
-            else:
-                next_step[u, target] = int(parent[u])
+    indptr = np.zeros(N + 1, dtype=np.int64)
+    for u in range(N):
+        indptr[u + 1] = indptr[u] + len(adjacency[u])
+    nnz = int(indptr[-1])
+    indices = np.empty(nnz, dtype=np.int64)
+    pos = 0
+    for u in range(N):
+        row = adjacency[u]
+        indices[pos:pos + len(row)] = row
+        pos += len(row)
+    A = csr_matrix((np.ones(nnz, dtype=np.int8), indices, indptr), shape=(N, N))
+
+    D = shortest_path(A, method="D", unweighted=True, directed=False)
+    dist = np.where(np.isinf(D), UNREACH, D).astype(np.int32)
+
+    # next_step[u, target] = a neighbor of u exactly one hop closer to target
+    # (stay put for self / unreachable targets).
+    next_step = np.tile(np.arange(N, dtype=np.int32)[:, None], (1, N))
+    for u in range(N):
+        row = adjacency[u]
+        if not row:
+            continue
+        nb = np.asarray(row, dtype=np.int64)
+        best = nb[np.argmin(dist[nb, :], axis=0)]
+        du = dist[u, :]
+        keep = (du != 0) & (du < UNREACH)
+        next_step[u] = np.where(keep, best, u).astype(np.int32)
 
     return torch.from_numpy(dist), torch.from_numpy(next_step)
 
@@ -185,7 +191,10 @@ def make_greedy_strategy(env: VecGraphPursuitEvasionEnv,
 
     def strategy(_obs):
         p_pos = env.pursuer_pos                             # (B, n_p)
-        e_pos = env.evader_pos                              # (B, n_e)
+        # obs_evader_pos = last-seen belief under limited sensing (else true
+        # positions) -- keeps the heuristics on the SAME information set as the
+        # learned policy when the env restricts evader sensing.
+        e_pos = env.obs_evader_pos                          # (B, n_e)
         # Pairwise distance pursuer-evader: dist_mat[p_pos[b,i], e_pos[b,j]]
         d_pe = dist_mat[p_pos.unsqueeze(-1), e_pos.unsqueeze(1)]     # (B, n_p, n_e)
         # Mask captured evaders with a huge distance
@@ -222,7 +231,7 @@ def make_hungarian_strategy(env: VecGraphPursuitEvasionEnv,
 
     def strategy(_obs):
         p_pos_np = env.pursuer_pos.cpu().numpy()              # (B, n_p)
-        e_pos_np = env.evader_pos.cpu().numpy()               # (B, n_e)
+        e_pos_np = env.obs_evader_pos.cpu().numpy()           # (B, n_e) belief under limited sensing
         cap_np = env.captured.cpu().numpy()                   # (B, n_e)
 
         B = p_pos_np.shape[0]
@@ -263,9 +272,91 @@ def make_hungarian_strategy(env: VecGraphPursuitEvasionEnv,
     return strategy
 
 
+def make_surround_strategy(env: VecGraphPursuitEvasionEnv,
+                           dist_mat: torch.Tensor, next_step_mat: torch.Tensor,
+                           n_slots: int = 2):
+    """Cooperative *surround* heuristic (fair: uses only the shortest-path oracle
+    that Hungarian/Greedy already have).
+
+    One-to-one Hungarian commits a single pursuer per evader, which on a
+    triangle-free 2-core can only chase a fleeing target from behind and never
+    corners it (Prop. 1). Surround instead may commit SEVERAL pursuers to one
+    evader, sending them to that evader's best *escape vertices* -- its closed
+    neighborhood ranked by distance to the nearest pursuer, the very quantity a
+    Flee evader maximizes -- so the exits are sealed rather than chased. This is
+    the cooperative-encirclement bar the learned policy must beat.
+
+    Phase 1: min-cost match one pursuer to each active evader's #1 escape vertex.
+    Phase 2: min-cost match any remaining pursuers to the remaining (secondary)
+             escape vertices; encirclement emerges here when pursuers outnumber
+             the active evaders (e.g. the endgame of clearing the last evader).
+    """
+    from scipy.optimize import linear_sum_assignment
+
+    dist_cpu = dist_mat.cpu().numpy()
+    next_step_mat = next_step_mat.to(env.device)
+    n_p = env.n_pursuers
+    # Closed-neighborhood node ids per vertex (static for this graph).
+    adj_cpu = env.padded_adj.cpu().numpy()
+    vmask_cpu = env.valid_mask.cpu().numpy()
+    nbr_of = [adj_cpu[v][vmask_cpu[v]] for v in range(adj_cpu.shape[0])]
+
+    def strategy(_obs):
+        p = env.pursuer_pos.cpu().numpy()                     # (B, n_p)
+        e = env.obs_evader_pos.cpu().numpy()                  # (B, n_e) belief under limited sensing
+        cap = env.captured.cpu().numpy()                      # (B, n_e)
+        B = p.shape[0]
+        targets = np.empty((B, n_p), dtype=np.int64)
+
+        for b in range(B):
+            pb = p[b]
+            active = np.where(~cap[b])[0]
+            if len(active) == 0:
+                targets[b] = pb                               # all captured -> stay
+                continue
+
+            # Escape slots: per active evader, its closed neighborhood ranked by
+            # distance to the nearest pursuer (best escape direction first).
+            slot_v, slot_rank = [], []
+            for ei in active:
+                nbrs = nbr_of[e[b, ei]]
+                d_to_p = dist_cpu[nbrs][:, pb].min(axis=1)
+                for r, oi in enumerate(np.argsort(-d_to_p)[:n_slots]):
+                    slot_v.append(int(nbrs[oi])); slot_rank.append(r)
+            slot_v = np.asarray(slot_v); slot_rank = np.asarray(slot_rank)
+
+            cost = dist_cpu[np.ix_(pb, slot_v)].astype(np.float32)   # (n_p, S)
+            assigned = np.full(n_p, -1, dtype=np.int64)
+            free = np.ones(n_p, dtype=bool)
+            phases = [[0]]
+            if (slot_rank > 0).any():
+                phases.append(sorted(set(slot_rank.tolist()) - {0}))
+            for ranks in phases:
+                sidx = np.where(np.isin(slot_rank, ranks))[0]
+                fp = np.where(free)[0]
+                if len(sidx) == 0 or len(fp) == 0:
+                    continue
+                row, col = linear_sum_assignment(cost[np.ix_(fp, sidx)])
+                for r_, c_ in zip(row, col):
+                    assigned[fp[r_]] = slot_v[sidx[c_]]
+                    free[fp[r_]] = False
+            # Any pursuer still free heads to its nearest active evader's cell.
+            for pi in np.where(free)[0]:
+                di = dist_cpu[pb[pi], e[b, active]]
+                assigned[pi] = e[b, active[int(di.argmin())]]
+            targets[b] = assigned
+
+        targets_t = torch.from_numpy(targets).to(env.device)
+        target_next = next_step_mat[env.pursuer_pos, targets_t]
+        return _targets_to_actions(env, target_next)
+
+    return strategy
+
+
 def make_model_strategy(env: VecGraphPursuitEvasionEnv, model: MATScore,
                         deterministic: bool = False):
-    del env  # kept in the signature for parity with the other make_* factories
+    if hasattr(model, "bind_env"):
+        model.bind_env(env)  # eval wrappers that need env state (positions, dists)
 
     def wrap(obs):
         with torch.no_grad():

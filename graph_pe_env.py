@@ -93,6 +93,11 @@ def _proportional_split(weights: list[float], total: int) -> list[int]:
 def compute_all_pairs_distances(adjacency: dict[int, list[int]]) -> torch.Tensor:
     """BFS shortest-path distances between every pair of nodes.
 
+    Uses scipy.sparse.csgraph when available (C-speed, batched over source
+    nodes; ~2 orders of magnitude faster, needed for the mega OSM tiers) and
+    falls back to pure-Python BFS otherwise. Both paths return identical
+    values.
+
     Args:
         adjacency: {node_id: [neighbor_ids]}
 
@@ -100,6 +105,33 @@ def compute_all_pairs_distances(adjacency: dict[int, list[int]]) -> torch.Tensor
         (n_nodes, n_nodes) int32 tensor of shortest-path distances.
         Unreachable pairs get distance = n_nodes (large sentinel).
     """
+    try:
+        import numpy as np
+        from scipy.sparse import csr_matrix
+        from scipy.sparse.csgraph import dijkstra
+    except ImportError:
+        return _compute_all_pairs_distances_py(adjacency)
+    n = len(adjacency)
+    indptr = np.zeros(n + 1, dtype=np.int64)
+    for i in range(n):
+        indptr[i + 1] = indptr[i] + len(adjacency[i])
+    indices = np.fromiter((v for i in range(n) for v in adjacency[i]),
+                          dtype=np.int64, count=int(indptr[-1]))
+    csg = csr_matrix((np.ones(len(indices), dtype=np.int8), indices, indptr),
+                     shape=(n, n))
+    dist = torch.full((n, n), n, dtype=torch.int32)
+    dist_np = dist.numpy()
+    batch = max(1, min(4096, int(2.5e8 // max(1, n))))  # ~2 GB f64 per batch
+    for s0 in range(0, n, batch):
+        idx = np.arange(s0, min(s0 + batch, n))
+        d = dijkstra(csg, unweighted=True, indices=idx)  # inf if unreachable
+        np.minimum(d, float(n), out=d)                   # inf -> n sentinel
+        dist_np[s0:s0 + len(idx)] = d.astype(np.int32)
+    return dist
+
+
+def _compute_all_pairs_distances_py(adjacency: dict[int, list[int]]) -> torch.Tensor:
+    """Pure-Python BFS fallback for compute_all_pairs_distances (no scipy)."""
     n = len(adjacency)
     dist = torch.full((n, n), n, dtype=torch.int32)
     for src in range(n):
@@ -775,6 +807,8 @@ class VecGraphPursuitEvasionEnv:
         obs_radius_sources: str = "all",
         max_obs_nodes: int | None = None,
         agent_dist_features: bool = False,
+        sensing_radius: int | None = None,
+        staleness_features: bool = False,
         device: torch.device | str = "cpu",
         seed: int | None = None,
     ):
@@ -818,6 +852,41 @@ class VecGraphPursuitEvasionEnv:
         self.obs_radius = int(obs_radius)
         self.obs_radius_sources = obs_radius_sources
         self.max_obs_nodes = max_obs_nodes
+
+        # --- Limited evader sensing (last-seen belief) ---
+        # sensing_radius == None (default): the pursuer team observes TRUE evader
+        #   positions everywhere -- byte-for-byte the original behaviour (no
+        #   belief tensor is allocated, the default obs path is untouched).
+        # sensing_radius == k >= 0: an evader is OBSERVED only while within k
+        #   hops (shortest-path) of any pursuer -- team-shared sensing -- or once
+        #   captured. Out of range, every observation-side quantity derived from
+        #   evader positions (evader tokens, evader_nearby occupancy, agent-dist
+        #   aggregates, neighbor-slot types/ids, obs_radius map sources) is
+        #   computed from the LAST-SEEN position instead (initialized to the
+        #   true spawn position at reset). True positions still drive the
+        #   DYNAMICS unchanged (evader moves, capture checks, rewards, render),
+        #   so only the pursuer-side information set is restricted. Heuristic
+        #   baselines must read ``obs_evader_pos`` (never ``evader_pos``) so
+        #   every strategy plays under the same information set.
+        if sensing_radius is not None and int(sensing_radius) < 0:
+            raise ValueError(
+                f"sensing_radius must be >= 0 or None, got {sensing_radius}"
+            )
+        self.sensing_radius = None if sensing_radius is None else int(sensing_radius)
+
+        # --- Staleness features (Level A companion to limited sensing) ---
+        # Appends [visible_now, time_since_seen / diameter] as the LAST two
+        # feature columns of every row. Real per-evader sensing state on the
+        # evader tokens (own-team rows are always fresh [1, 0]); neighbor slots
+        # and map tokens carry zeros -- the decoder reads staleness through
+        # cross-attention to the encoder's evader tokens. With
+        # sensing_radius=None the columns are the constants [1, 0], so a
+        # staleness checkpoint can still be evaluated fully informed. Off
+        # (default) => the feature layout is byte-identical to before.
+        self.staleness_features = bool(staleness_features)
+        self._track_staleness = (
+            self.staleness_features and self.sensing_radius is not None
+        )
 
         # Evader strategy can be either:
         #   - a string ("stationary"/"random"/"flee"): all envs use this strategy
@@ -878,7 +947,7 @@ class VecGraphPursuitEvasionEnv:
             self._evader_mix is not None and "flee" in self._evader_mix
         )
         if (needs_flee or self.capture_distance > 0 or evader_avoid_pendant
-                or agent_dist_features):
+                or agent_dist_features or self.sensing_radius is not None):
             _ = self.all_pairs_dist
 
         # Pendant-avoidance for the flee evader (gated; default off => the flee
@@ -971,9 +1040,12 @@ class VecGraphPursuitEvasionEnv:
         # aggregates are composition-agnostic, so they stay mixed-pool friendly.
         # Default off => feat_dim == d_anchor + 4 and the obs is byte-identical.
         self.agent_dist_features = bool(agent_dist_features)
-        self.feat_dim = self.d_anchor + (8 if self.agent_dist_features else 4)
+        self.feat_dim = (self.d_anchor + (8 if self.agent_dist_features else 4)
+                         + (2 if self.staleness_features else 0))
         self._agent_dist_norm = 1.0
         self._recompute_agent_dist_norm()
+        self._staleness_norm = 1.0
+        self._recompute_staleness_norm()
 
         # --- Agent IDs (fixed) ---
         # Pursuers: 0..n_p-1, Evaders: n_p..n_p+n_e-1
@@ -1049,8 +1121,23 @@ class VecGraphPursuitEvasionEnv:
         mx = float(finite.max()) if finite.numel() > 0 else 0.0
         self._agent_dist_norm = mx if mx > 0 else 1.0
 
+    def _recompute_staleness_norm(self) -> None:
+        """Time scale for the ``time_since_seen`` column: the graph diameter
+        (roughly the steps until a lost evader could be anywhere, so the column
+        saturates at 1 once the belief is maximally stale). A no-op unless
+        staleness tracking is active (staleness_features + limited sensing).
+        """
+        if not self._track_staleness:
+            return
+        apd = self.all_pairs_dist
+        finite = apd[apd < self.n_nodes]
+        mx = float(finite.max()) if finite.numel() > 0 else 1.0
+        self._staleness_norm = mx if mx > 0 else 1.0
+
     def _agent_dist_node_maps(
-        self, active_evader_mask: torch.Tensor
+        self,
+        active_evader_mask: torch.Tensor,
+        evader_pos: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Per-vertex aggregate distances to the two teams, diameter-normalized.
 
@@ -1061,12 +1148,22 @@ class VecGraphPursuitEvasionEnv:
         are all captured get ``d_*_evader = 0`` (no live target; that state is
         terminal and auto-resets, so the slot never drives a real decision).
 
+        Args:
+            active_evader_mask: ``(n_envs, n_evaders)`` bool, True = uncaptured.
+            evader_pos: evader positions to measure against -- the last-seen
+                belief under limited sensing. ``None`` (default) falls back to
+                the true ``self.evader_pos``; external callers that build a
+                fully-informed view (e.g. the selfplay evader-obs builder) rely
+                on that default.
+
         No deciding-pursuer self-exclusion is applied: the same per-vertex map
         feeds the encoder tokens, the decoder action slots, and the map tokens,
         so cross-attention sees one consistent signal everywhere (unlike the
         ``pursuer_nearby`` flag, which must self-exclude per decoder). Assumes a
         connected graph (no unreachable sentinel reaches the aggregates).
         """
+        if evader_pos is None:
+            evader_pos = self.evader_pos
         norm = self._agent_dist_norm
         apd = self.all_pairs_dist                                  # (n_nodes, n_nodes) int
         # d(vertex, pursuer): gather the pursuer columns -> (B, n_nodes, n_p).
@@ -1074,7 +1171,7 @@ class VecGraphPursuitEvasionEnv:
         p_min = d_p.min(dim=2).values / norm
         p_mean = d_p.mean(dim=2) / norm
         # d(vertex, evader), masked to uncaptured evaders -> (B, n_nodes, n_e).
-        d_e = apd[:, self.evader_pos].permute(1, 0, 2).float()
+        d_e = apd[:, evader_pos].permute(1, 0, 2).float()
         act = active_evader_mask.unsqueeze(1)                      # (B, 1, n_e)
         cnt = active_evader_mask.sum(dim=1).clamp(min=1).float()   # (B,)
         e_mean = (d_e * act).sum(dim=2) / cnt.unsqueeze(1) / norm
@@ -1164,6 +1261,7 @@ class VecGraphPursuitEvasionEnv:
         # (no-op unless agent_dist_features is on). Each pool graph has its own
         # diameter, so the columns stay comparably scaled across swaps.
         self._recompute_agent_dist_norm()
+        self._recompute_staleness_norm()
 
     # ------------------------------------------------------------------
     # Core API
@@ -1189,6 +1287,16 @@ class VecGraphPursuitEvasionEnv:
 
             # Ensure no overlap between pursuers and evaders
             self._resolve_initial_overlaps()
+            if self.sensing_radius is not None:
+                # Last-seen belief starts at the true spawn positions (the team
+                # knows where each episode's evaders start; protocol choice --
+                # matches the training distribution at episode start).
+                self.belief_evader_pos = self.evader_pos.clone()
+            if self._track_staleness:
+                self.evader_visible_now = torch.ones(
+                    self.n_envs, self.n_evaders, dtype=torch.bool, device=self.device)
+                self.evader_last_seen_t = torch.zeros(
+                    self.n_envs, self.n_evaders, dtype=torch.long, device=self.device)
         else:
             # Partial reset (for auto-reset of done envs)
             n_reset = env_indices.shape[0]
@@ -1199,6 +1307,11 @@ class VecGraphPursuitEvasionEnv:
             self.episode_rewards[env_indices] = 0.0
             self.episode_lengths[env_indices] = 0
             self._resolve_initial_overlaps(env_indices)
+            if self.sensing_radius is not None:
+                self.belief_evader_pos[env_indices] = self.evader_pos[env_indices]
+            if self._track_staleness:
+                self.evader_visible_now[env_indices] = True
+                self.evader_last_seen_t[env_indices] = 0
 
         return self._build_obs()
 
@@ -1225,6 +1338,47 @@ class VecGraphPursuitEvasionEnv:
         # (n_envs, n_p, 1) and (n_envs, 1, n_e) -> (n_envs, n_p, n_e).
         d_pe = self.all_pairs_dist[pursuer_pos.unsqueeze(2), evader_pos.unsqueeze(1)]
         return d_pe <= self.capture_distance
+
+    def _update_evader_belief(self) -> None:
+        """Refresh the pursuer team's last-seen evader positions.
+
+        An evader is VISIBLE while within ``sensing_radius`` hops of any pursuer
+        (team-shared sensing) or once captured (a pursuer was in capture range,
+        so the team observed the event); its belief entry then tracks the true
+        position. Out of range the entry keeps its last value -- pure last-seen,
+        no negative evidence: a stale belief persists even when a pursuer stands
+        on the believed node and sees nothing. A no-op unless sensing is limited.
+        """
+        if self.sensing_radius is None:
+            return
+        d_pe = self.all_pairs_dist[
+            self.pursuer_pos.unsqueeze(2), self.evader_pos.unsqueeze(1)
+        ]  # (n_envs, n_p, n_e)
+        visible = (d_pe.min(dim=1).values <= self.sensing_radius) | self.captured
+        self.belief_evader_pos = torch.where(
+            visible, self.evader_pos, self.belief_evader_pos
+        )
+        if self._track_staleness:
+            # The obs built after this update sits at step_count + 1 (the
+            # counter increments later in step()), so a visible-now evader
+            # must read time_since_seen = 0 there.
+            self.evader_visible_now = visible
+            self.evader_last_seen_t = torch.where(
+                visible, self.step_count.unsqueeze(1) + 1, self.evader_last_seen_t
+            )
+
+    @property
+    def obs_evader_pos(self) -> torch.Tensor:
+        """Evader positions as observable by the pursuer team.
+
+        The last-seen belief under limited sensing, the true positions
+        otherwise. Heuristic baselines (Greedy/Hungarian/Surround) must target
+        these instead of ``evader_pos`` so every strategy plays under the same
+        information set as the learned policy.
+        """
+        if self.sensing_radius is not None:
+            return self.belief_evader_pos
+        return self.evader_pos
 
     def step(
         self,
@@ -1277,6 +1431,14 @@ class VecGraphPursuitEvasionEnv:
         self.captured = self.captured | newly_captured_2
 
         newly_captured = newly_captured_1 | newly_captured_2
+
+        # --- 4b. Refresh the last-seen evader belief (limited sensing only) ---
+        # After both move phases so it reflects end-of-step sensing, and BEFORE
+        # the terminal-obs snapshot / auto-reset below so both see a consistent
+        # belief. Consumes no RNG (pure distance thresholding), so the default
+        # path's random stream is untouched.
+        if self.sensing_radius is not None:
+            self._update_evader_belief()
 
         # --- 5. Compute rewards ---
         n_new_captures = newly_captured.float().sum(dim=1)       # (n_envs,)
@@ -1394,6 +1556,17 @@ class VecGraphPursuitEvasionEnv:
         n_e = self.n_evaders
         d_a = self.d_anchor
 
+        # Evader positions AS OBSERVED by the pursuer team: the last-seen belief
+        # under limited sensing, else the true positions (pure alias -- the
+        # default path is byte-identical). Every observation-side quantity below
+        # that derives from evader positions reads e_pos_obs; true positions
+        # never leak into the obs when sensing is limited. The captured mask is
+        # NOT gated: captures are observed events (visible by definition).
+        e_pos_obs = (
+            self.belief_evader_pos if self.sensing_radius is not None
+            else self.evader_pos
+        )
+
         # ============ *_nearby_node (shared by agent & neighbor features) ============
         # *_nearby_node[b, v] = 1 if any uncaptured evader / pursuer is at any
         # of v's STRICT 1-hop graph neighbors (NOT including v itself), else 0.
@@ -1416,7 +1589,7 @@ class VecGraphPursuitEvasionEnv:
             B, self.n_nodes, dtype=torch.bool, device=self.device
         )
         active_b_idx = env_idx_e[active_evader_mask]                # (K,)
-        active_e_pos = self.evader_pos[active_evader_mask]           # (K,)
+        active_e_pos = e_pos_obs[active_evader_mask]                 # (K,)
         evader_at_node[active_b_idx, active_e_pos] = True
 
         # FIX (C5): integer pursuer occupancy (counts multiplicity), not a bool.
@@ -1459,7 +1632,9 @@ class VecGraphPursuitEvasionEnv:
         # d_min_evader, d_mean_pursuer, d_mean_evader], computed once and reused
         # for the agent tokens, the decoder action slots, and the map tokens.
         if self.agent_dist_features:
-            ad_maps = self._agent_dist_node_maps(active_evader_mask)  # 4x (B, n_nodes)
+            ad_maps = self._agent_dist_node_maps(
+                active_evader_mask, e_pos_obs
+            )  # 4x (B, n_nodes)
 
         # ============ Agent features ============
         # Layout: [anchor_dist (d_a), is_pursuer, is_evader, pursuer_nearby, evader_nearby]
@@ -1477,19 +1652,41 @@ class VecGraphPursuitEvasionEnv:
             p_feats = torch.cat([p_feats, p_ad], dim=-1)         # (B, n_p, d_a+8)
 
         # Evader features: zero out type + *_nearby on captured evaders.
-        e_anchor = self.anchor_distances[self.evader_pos]    # (B, n_e, d_a)
+        e_anchor = self.anchor_distances[e_pos_obs]          # (B, n_e, d_a)
         active = active_evader_mask.unsqueeze(-1).float()    # (B, n_e, 1)
         e_type_vec = self.evader_type.expand(B, n_e, 2) * active
-        e_p_nearby = pursuer_nearby_node[env_idx_e, self.evader_pos].float().unsqueeze(-1) * active
-        e_e_nearby = evader_nearby_node[env_idx_e, self.evader_pos].float().unsqueeze(-1) * active
+        e_p_nearby = pursuer_nearby_node[env_idx_e, e_pos_obs].float().unsqueeze(-1) * active
+        e_e_nearby = evader_nearby_node[env_idx_e, e_pos_obs].float().unsqueeze(-1) * active
         e_feats = torch.cat([e_anchor, e_type_vec, e_p_nearby, e_e_nearby], dim=-1)  # (B, n_e, d_a+4)
         if self.agent_dist_features:
             e_ad = torch.stack(
-                [m[env_idx_e, self.evader_pos] for m in ad_maps], dim=-1
+                [m[env_idx_e, e_pos_obs] for m in ad_maps], dim=-1
             ) * active                                           # (B, n_e, 4), 0 on captured
             e_feats = torch.cat([e_feats, e_ad], dim=-1)         # (B, n_e, d_a+8)
 
-        agent_features = torch.cat([p_feats, e_feats], dim=1)  # (B, n_agents, d_a+4[+4])
+        if self.staleness_features:
+            # [visible_now, time_since_seen/diameter], appended LAST. Own-team
+            # rows are always fresh [1, 0]; evader rows carry the per-evader
+            # sensing state (constants [1, 0] when fully informed), zeroed on
+            # captured evaders like every other evader column.
+            if self._track_staleness:
+                e_vis = self.evader_visible_now.float().unsqueeze(-1)
+                stale_steps = (
+                    self.step_count.unsqueeze(1) - self.evader_last_seen_t
+                ).clamp(min=0).float()
+                e_stale = (
+                    stale_steps / self._staleness_norm
+                ).clamp(max=1.0).unsqueeze(-1)
+            else:
+                e_vis = torch.ones(B, n_e, 1, device=self.device)
+                e_stale = torch.zeros(B, n_e, 1, device=self.device)
+            p_feats = torch.cat(
+                [p_feats, torch.ones(B, n_p, 1, device=self.device),
+                 torch.zeros(B, n_p, 1, device=self.device)], dim=-1)
+            e_feats = torch.cat(
+                [e_feats, e_vis * active, e_stale * active], dim=-1)
+
+        agent_features = torch.cat([p_feats, e_feats], dim=1)  # (B, n_agents, feat_dim)
 
         # ============ Neighbor features for each pursuer ============
         # Get action set (node IDs) for each pursuer
@@ -1520,8 +1717,8 @@ class VecGraphPursuitEvasionEnv:
         # Mark evader positions (only active ones get type=2)
         e_ids = torch.arange(n_p, n_p + n_e, device=self.device).unsqueeze(0).expand(B, n_e)
         # Only set type for active evaders
-        node_type[env_idx_e[active_evader_mask], self.evader_pos[active_evader_mask]] = 2
-        node_agent_id[env_idx_e[active_evader_mask], self.evader_pos[active_evader_mask]] = \
+        node_type[env_idx_e[active_evader_mask], e_pos_obs[active_evader_mask]] = 2
+        node_agent_id[env_idx_e[active_evader_mask], e_pos_obs[active_evader_mask]] = \
             e_ids[active_evader_mask]
 
         # Now look up type and agent_id for each neighbor
@@ -1579,6 +1776,12 @@ class VecGraphPursuitEvasionEnv:
                     B * n_p, self.max_actions, 1
                 ).masked_fill(neighbor_mask.unsqueeze(-1), 0.0)
                 nbr_parts.append(slot)
+        if self.staleness_features:
+            # Zeros on action slots (v1): the decoder reads staleness through
+            # cross-attention to the encoder's evader tokens, keeping the slot
+            # layout width-consistent without per-slot sensing bookkeeping.
+            nbr_parts.append(torch.zeros(
+                B * n_p, self.max_actions, 2, device=self.device))
         neighbor_features = torch.cat(nbr_parts, dim=-1)
 
         neighbor_agent_ids = nbr_aid_3d.view(B * n_p, self.max_actions)
@@ -1606,7 +1809,7 @@ class VecGraphPursuitEvasionEnv:
             source_at_node[env_idx_p, self.pursuer_pos] = True
             if self.obs_radius_sources == "all":
                 source_at_node[
-                    env_idx_e[active_evader_mask], self.evader_pos[active_evader_mask]
+                    env_idx_e[active_evader_mask], e_pos_obs[active_evader_mask]
                 ] = True
 
             # covered[b, u] = u is within obs_radius hops of some source agent.
@@ -1619,7 +1822,7 @@ class VecGraphPursuitEvasionEnv:
                 B, self.n_nodes, dtype=torch.bool, device=self.device
             )
             occupied[env_idx_p, self.pursuer_pos] = True
-            occupied[env_idx_e, self.evader_pos] = True
+            occupied[env_idx_e, e_pos_obs] = True
 
             map_node = covered & ~occupied                                # (B, n_nodes) bool
 
@@ -1667,7 +1870,9 @@ class VecGraphPursuitEvasionEnv:
                     [m[env_slot, safe_map] for m in ad_maps], dim=-1
                 )                                                        # (B, n_slots, 4)
                 map_parts.append(map_ad)
-            map_feats = torch.cat(map_parts, dim=-1)                     # (B, n_slots, d_a+4[+4])
+            if self.staleness_features:
+                map_parts.append(torch.zeros(B, n_slots, 2, device=self.device))
+            map_feats = torch.cat(map_parts, dim=-1)                     # (B, n_slots, feat_dim)
             map_feats = map_feats.masked_fill(map_mask.unsqueeze(-1), 0.0)
             map_ids = torch.full(
                 (B, n_slots), -1, dtype=torch.long, device=self.device
@@ -1899,14 +2104,16 @@ class VecGraphPursuitEvasionEnv:
 
         ``agent_features``/``agent_ids`` use ``n_obs_slots`` (= ``n_agents`` when
         ``obs_radius == 0``, otherwise ``n_agents + n_map_slots``). ``agent_mask``
-        is only present when ``obs_radius > 0``.
+        is only present when ``obs_radius > 0``. Feature width is ``feat_dim``
+        (= ``d_anchor + 4``, or ``+ 8`` with ``agent_dist_features``), matching
+        what ``_build_obs`` actually emits.
         """
         B = self.n_envs
         n_p = self.n_pursuers
         spec = {
-            "agent_features": (B, self.n_obs_slots, self.d_anchor + 4),
+            "agent_features": (B, self.n_obs_slots, self.feat_dim),
             "agent_ids": (B, self.n_obs_slots),
-            "neighbor_features": (B * n_p, self.max_actions, self.d_anchor + 4),
+            "neighbor_features": (B * n_p, self.max_actions, self.feat_dim),
             "neighbor_agent_ids": (B * n_p, self.max_actions),
             "neighbor_mask": (B * n_p, self.max_actions),
         }

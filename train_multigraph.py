@@ -146,7 +146,15 @@ def build_graph_pool(
     n_graphs = len(raw)
     for i, r in enumerate(raw):
         adj = r["adjacency"]
-        landmarks = select_landmarks(adj, n_landmarks, landmark_strategy)
+        # Landmark selection is keyed on the graph's OWN seed (same convention
+        # as connect_leaves above), so an eval script can reproduce a pool
+        # entry's landmarks exactly by building the env with seed=graph_seed.
+        # Only the "random" strategy consumes the RNG (previously it drew from
+        # the GLOBAL random module, making pool landmarks irreproducible);
+        # "spread"/"degree" are deterministic and byte-identical either way.
+        landmarks = select_landmarks(
+            adj, n_landmarks, landmark_strategy, rng=random.Random(r["seed"])
+        )
 
         anchor = compute_anchor_distances(adj, landmarks)
         if normalize_distances:
@@ -287,8 +295,13 @@ def train_multigraph_loop(
     roller = None
     if int(getattr(model, "history_window", 0)) > 0:
         roller = _HistoryRoller(
+            # Use env.feat_dim (== d_anchor+4, or d_anchor+8 with
+            # agent_dist_features) rather than a hardcoded d_anchor+4, so a
+            # history window combined with agent-distance features allocates the
+            # correct width instead of silently truncating it. Identical for the
+            # default anchor-only feature set; no current run combines the two.
             n_envs=cfg.n_envs, history_len=buffer.history_len,
-            n_real_agents=env.n_agents, feat_dim=env.d_anchor + 4,
+            n_real_agents=env.n_agents, feat_dim=env.feat_dim,
             device=trainer.device,
         )
 
@@ -481,7 +494,14 @@ def parse_args():
     p.add_argument("--n_epochs", type=int, default=4)
     p.add_argument("--minibatch_size", type=int, default=4096)
     p.add_argument("--lr", type=float, default=3e-4)
-    p.add_argument("--gamma", type=float, default=0.99)
+    # gamma default 0.995 matches the project's mixed-pool convention (effective
+    # discount horizon ~200 steps). With the long max_steps used for big graphs,
+    # a smaller gamma (e.g. 0.99 -> horizon ~100) attenuates the sparse terminal
+    # capture reward to near-zero at episode start; PPOTrainer prints a warning
+    # when 1/(1-gamma) is far below max_steps. All experiment drivers
+    # (train_osm.py etc.) set gamma explicitly, so this default is only a
+    # safer baseline for a bare `python train_multigraph.py` invocation.
+    p.add_argument("--gamma", type=float, default=0.995)
     p.add_argument("--gae_lambda", type=float, default=0.95)
     p.add_argument("--clip_eps", type=float, default=0.2)
     p.add_argument("--vf_coef", type=float, default=0.5)

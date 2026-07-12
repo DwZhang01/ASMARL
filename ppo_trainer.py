@@ -445,6 +445,14 @@ class PPOConfig:
     target_kl: float | None = None
     anneal_lr: bool = False
     clip_value_loss: bool = False
+    # Range (in RAW return units) for PPO value-function clipping. Only consulted
+    # when clip_value_loss is True. None -> fall back to clip_eps for exact
+    # backward compatibility, BUT clip_eps is the policy-ratio epsilon
+    # (dimensionless, default 0.2) and is far too tight for returns of
+    # O(capture_reward) (~10); PPOTrainer warns in that case. Set this to the
+    # scale of the return spread (e.g. a few * capture_reward) for correct value
+    # clipping. Inert while clip_value_loss is False (the default).
+    value_clip_range: float | None = None
 
     # Optimizer
     lr: float = 3e-4
@@ -552,6 +560,46 @@ class PPOTrainer:
             history_len=max(self.history_window - 1, 0),
             n_real_agents=env.n_agents,
         )
+
+        # --- Config sanity warnings (print-only; never alter training) ---
+        # (1) Discount horizon vs episode length. If the effective discount
+        # horizon 1/(1-gamma) is far shorter than max_steps, the sparse terminal
+        # (capture) reward is discounted to near-zero at the start of an episode,
+        # crippling long-horizon credit assignment. This is exactly the legacy
+        # gamma=0.99 / max_steps=1000 footgun (effective horizon ~100 << 1000).
+        # The paper config gamma=0.995 / max_steps=500 (horizon ~200) does NOT
+        # trip it. Print-only: emits a caution, changes no numbers.
+        env_max_steps = getattr(env, "max_steps", None)
+        if isinstance(env_max_steps, int) and env_max_steps > 0 and 0.0 < config.gamma < 1.0:
+            eff_horizon = 1.0 / (1.0 - config.gamma)
+            terminal_weight = config.gamma ** env_max_steps
+            # Warn only when the terminal (capture) reward is discounted below
+            # ~0.5% at episode start, i.e. genuinely too small to drive learning.
+            # The legacy gamma=0.99 / max_steps=1000 footgun gives ~4e-5 (warns);
+            # the paper 0.995/500 (~8%) and the n=1000 0.995/1000 (~0.7%) configs
+            # stay silent. Print-only: changes no numbers.
+            if terminal_weight < 5e-3:
+                print(
+                    f"[PPOTrainer] WARNING: gamma={config.gamma} over max_steps="
+                    f"{env_max_steps} discounts the terminal reward to "
+                    f"{terminal_weight:.1e} at episode start (effective horizon "
+                    f"1/(1-gamma)={eff_horizon:.0f} << {env_max_steps}); this "
+                    f"cripples long-horizon credit assignment. Raise gamma "
+                    f"(>= {1.0 - 1.0 / env_max_steps:.4f} for this horizon) or "
+                    f"shorten max_steps."
+                )
+        # (2) Value clipping in the wrong units. clip_value_loss clamps the value
+        # update by value_clip_range in raw return units; falling back to the
+        # policy-ratio clip_eps is almost always far too tight for O(reward)
+        # returns. Warn so it is a deliberate choice, not a silent footgun.
+        if config.clip_value_loss and config.value_clip_range is None:
+            print(
+                f"[PPOTrainer] WARNING: clip_value_loss=True but value_clip_range "
+                f"is None, so the policy-ratio clip_eps ({config.clip_eps}) is "
+                f"reused as the value-clip range in RAW return units — usually far "
+                f"too tight (returns are O(capture_reward)). Set value_clip_range "
+                f"to ~a few * capture_reward, or leave clip_value_loss off."
+            )
 
         # Tracking
         self.global_step = 0
@@ -703,6 +751,11 @@ class PPOTrainer:
         anneal_lr, clip_value_loss, target_kl early stopping.
         """
         cfg = self.config
+        # Value-clip range in RAW return units. clip_eps is the policy-ratio
+        # epsilon and is the wrong scale for value clipping (see PPOConfig);
+        # prefer the explicit value_clip_range, falling back to clip_eps only for
+        # backward compatibility. Inert unless cfg.clip_value_loss is True.
+        vclip = cfg.value_clip_range if cfg.value_clip_range is not None else cfg.clip_eps
         all_policy_loss = []
         all_value_loss = []
         all_entropy = []
@@ -777,7 +830,7 @@ class PPOTrainer:
                     if cfg.clip_value_loss:
                         v_clipped = batch["old_values"] + (
                             new_values - batch["old_values"]
-                        ).clamp(-cfg.clip_eps, cfg.clip_eps)
+                        ).clamp(-vclip, vclip)
                         v_err = torch.max(v_err, (v_clipped - batch["returns"]).pow(2))
                     value_loss = v_err.mean()
 
@@ -806,7 +859,7 @@ class PPOTrainer:
                     if cfg.clip_value_loss:
                         v_clipped = batch["old_values"] + (
                             new_v - batch["old_values"]
-                        ).clamp(-cfg.clip_eps, cfg.clip_eps)
+                        ).clamp(-vclip, vclip)
                         value_loss = torch.max(
                             (new_v - batch["returns"]).pow(2),
                             (v_clipped - batch["returns"]).pow(2),
@@ -878,12 +931,20 @@ class PPOTrainer:
         print(" | ".join(parts))
 
     def save_checkpoint(self, path: str):
-        torch.save({
+        ckpt = {
             "model_state_dict": self.model.state_dict(),
             "optimizer_state_dict": self.optimizer.state_dict(),
             "global_step": self.global_step,
             "iteration": self.iteration,
-        }, path)
+            # RNG state so a resumed run continues the SAME stochastic stream
+            # (action sampling / minibatch shuffling) it would have had without
+            # interruption. Additive keys: eval and older checkpoints that lack
+            # them load unchanged (load_checkpoint guards with .get).
+            "torch_rng_state": torch.get_rng_state(),
+        }
+        if torch.cuda.is_available():
+            ckpt["cuda_rng_state"] = torch.cuda.get_rng_state_all()
+        torch.save(ckpt, path)
 
     def load_checkpoint(self, path: str):
         ckpt = torch.load(path, map_location=self.device, weights_only=False)
@@ -891,6 +952,21 @@ class PPOTrainer:
         self.optimizer.load_state_dict(ckpt["optimizer_state_dict"])
         self.global_step = ckpt["global_step"]
         self.iteration = ckpt["iteration"]
+        # Restore RNG state when present (backward-compatible: pre-RNG-state
+        # checkpoints simply skip this). Wrapped so a state saved under a
+        # different device layout can never block loading the weights.
+        rng = ckpt.get("torch_rng_state")
+        if rng is not None:
+            try:
+                torch.set_rng_state(rng.cpu() if hasattr(rng, "cpu") else rng)
+            except Exception as e:  # noqa: BLE001 -- non-fatal: weights already loaded
+                print(f"[PPOTrainer] could not restore CPU RNG state: {e}")
+        cuda_rng = ckpt.get("cuda_rng_state")
+        if cuda_rng is not None and torch.cuda.is_available():
+            try:
+                torch.cuda.set_rng_state_all(cuda_rng)
+            except Exception as e:  # noqa: BLE001 -- non-fatal
+                print(f"[PPOTrainer] could not restore CUDA RNG state: {e}")
 
 
 # =============================================================================
