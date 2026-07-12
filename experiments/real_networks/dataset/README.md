@@ -1,6 +1,6 @@
 # OSM-PE: district-scale road networks for graph pursuit-evasion
 
-~70 real city districts worldwide as plain-JSON graphs, fetched from
+308 real city districts worldwide as plain-JSON graphs, fetched from
 OpenStreetMap with one deterministic pipeline, sized for the pursuit-evasion
 operating point (n in [150, 800] intersections). Built because no curated
 pursuit-evasion-ready street-network benchmark exists in the community: raw
