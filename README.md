@@ -4,18 +4,19 @@
 <p align="center">
   <a href="#highlights">Highlights</a> ·
   <a href="#results-at-a-glance">Results</a> ·
+  <a href="#visual-generalization">Gallery</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#paper-extensions">Extensions</a> ·
   <a href="#reproducing-the-paper">Reproduction</a>
 </p>
 
 <p align="center">
-  <img src="assets/hero_saopaulo_gnn.gif" width="62%" alt="AS-GNN pursuit on the Sao Paulo road network">
+  <img src="assets/gallery/large/guangzhou_3v5_seed0_cap5.gif" width="62%" alt="AS-MAT pursuit on the Large Guangzhou road network">
 </p>
 <p align="center"><em>
-AS-GNN controlling 3 pursuers against 5 fleeing evaders on the S&atilde;o Paulo road network
-(5,430 vertices). The policy was trained only on Small district graphs and is deployed at this
-larger scale without retraining.
+AS-MAT (enc-dec) controlling 3 pursuers against 5 fleeing evaders on a Large Guangzhou road
+network (7,525 vertices). The policy was trained only on Small district graphs and is deployed
+at this larger scale without retraining.
 </em></p>
 
 ## Overview
@@ -73,6 +74,80 @@ At Large scale, the frozen hybrid raises 3v5 all-capture from 83.1% for direct e
 and 89.2% for standalone PUCT-H to 92.7%, while reducing mean episode length to 256. The gain is
 not universal: the paper reports all scales and 3v1, 3v5, 3v7, and 5v5 compositions so that the
 compute–amortization trade-off remains visible.
+
+## Visual generalization
+
+Every animation below uses the same adopted seed-0 **AS-MAT (enc-dec)** checkpoint
+(`osm_aiayn_rel_noid_s0`): anchor-free candidate scoring, relative agent-distance features,
+`obs_radius=0`, and no agent-ID encoding. It was trained on the Small OSM training pool only;
+Medium and Large graphs, changed team compositions, and larger teams are all zero-shot deployments
+without retraining.
+
+### The same cities at three graph scales
+
+The four city columns are held fixed so that the change in road-network scale is visible directly.
+All clips use the paper's 3-pursuer / 5-evader setting.
+
+<table>
+  <tr>
+    <th>Scale</th>
+    <th>Adelaide</th>
+    <th>Guangzhou</th>
+    <th>Rio de Janeiro</th>
+    <th>Rotterdam</th>
+  </tr>
+  <tr>
+    <td align="center"><strong>Small</strong></td>
+    <td><img src="assets/gallery/small/adelaide_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Small Adelaide, 567 vertices"></td>
+    <td><img src="assets/gallery/small/guangzhou_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Small Guangzhou, 298 vertices"></td>
+    <td><img src="assets/gallery/small/rio_de_janeiro_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Small Rio de Janeiro, 309 vertices"></td>
+    <td><img src="assets/gallery/small/rotterdam_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Small Rotterdam, 320 vertices"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Medium</strong></td>
+    <td><img src="assets/gallery/medium/adelaide_3v5_seed1_cap5.gif" width="100%" alt="AS-MAT 3v5 on Medium Adelaide, 2231 vertices"></td>
+    <td><img src="assets/gallery/medium/guangzhou_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Medium Guangzhou, 1503 vertices"></td>
+    <td><img src="assets/gallery/medium/rio_de_janeiro_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Medium Rio de Janeiro, 1444 vertices"></td>
+    <td><img src="assets/gallery/medium/rotterdam_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Medium Rotterdam, 2497 vertices"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Large</strong></td>
+    <td><img src="assets/gallery/large/adelaide_3v5_seed15_cap5.gif" width="100%" alt="AS-MAT 3v5 on Large Adelaide, 8006 vertices"></td>
+    <td><img src="assets/gallery/large/guangzhou_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Large Guangzhou, 7525 vertices"></td>
+    <td><img src="assets/gallery/large/rio_de_janeiro_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Large Rio de Janeiro, 5384 vertices"></td>
+    <td><img src="assets/gallery/large/rotterdam_3v5_seed2_cap5.gif" width="100%" alt="AS-MAT 3v5 on Large Rotterdam, 7691 vertices"></td>
+  </tr>
+</table>
+
+### One policy, changed team composition
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="assets/gallery/compositions/valencia_3v1_seed9_cap1.gif" width="100%" alt="AS-MAT 3v1 on Valencia"><br><strong>3v1</strong></td>
+    <td align="center" width="25%"><img src="assets/gallery/compositions/valencia_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Valencia"><br><strong>3v5</strong></td>
+    <td align="center" width="25%"><img src="assets/gallery/compositions/valencia_3v7_seed0_cap7.gif" width="100%" alt="AS-MAT 3v7 on Valencia"><br><strong>3v7</strong></td>
+    <td align="center" width="25%"><img src="assets/gallery/compositions/valencia_5v5_seed0_cap5.gif" width="100%" alt="AS-MAT 5v5 on Valencia"><br><strong>5v5</strong></td>
+  </tr>
+</table>
+
+The same weights are used for all four compositions on the unseen Small Valencia graph
+(723 vertices); neither the policy nor its feature layout is changed.
+
+### Extreme team-size transfer
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="assets/gallery/bigteam/miami_10v10_seed0_cap10.gif" width="100%" alt="AS-MAT 10v10 on Large Miami"><br><strong>Miami · 10v10</strong><br>7,069 vertices</td>
+    <td align="center" width="33%"><img src="assets/gallery/bigteam/kolkata_20v20_seed14_cap20.gif" width="100%" alt="AS-MAT 20v20 on Large Kolkata"><br><strong>Kolkata · 20v20</strong><br>6,341 vertices</td>
+    <td align="center" width="33%"><img src="assets/gallery/bigteam/shenzhen_50v50_seed12_cap50.gif" width="100%" alt="AS-MAT 50v50 on Large Shenzhen"><br><strong>Shenzhen · 50v50</strong><br>5,823 vertices</td>
+  </tr>
+</table>
+
+These Large final-test deployments use native variable-size action scoring—no team folding or
+grouped inference. Gallery episodes are selected from deterministic seeds for clear qualitative
+playback only; the quantitative table above is computed from the full matched-start evaluation
+protocol. Recreate or extend the gallery with
+[`render_encdec_gallery.py`](experiments/real_networks/render_encdec_gallery.py).
 
 ## How action scoring works
 
