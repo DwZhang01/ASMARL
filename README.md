@@ -157,7 +157,7 @@ layout as the agent tokens. A shared scoring head maps the candidate embedding t
 
 $$
 \pi_\theta(a_i\mid o_i)
-= \operatorname{softmax}_{a_i\in\mathcal{A}_i(s)}
+= \mathrm{softmax}_{a_i\in\mathcal{A}_i(s)}
 \bigl(g_\theta(h_{i,a_i})\bigr).
 $$
 
