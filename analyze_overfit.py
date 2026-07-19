@@ -20,7 +20,7 @@ import torch
 
 from graph_pe_env import VecGraphPursuitEvasionEnv
 from graph_builder import build_graph  # FIX (C1): build the SAME topology as training
-from mat_score import MATScore
+from mat_score import MATScore, model_from_config
 from compare_strategies import apply_leaf_removal, env_kwargs_from_cfg, find_checkpoint
 
 
@@ -134,15 +134,7 @@ def main():
     env_extra = env_kwargs_from_cfg(cfg)  # obs_radius / landmarks / capture_distance
 
     # Build + load the model ONCE (it was reloaded per evader strategy before).
-    model = MATScore(
-        d_anchor=cfg["n_landmarks"],
-        d_model=cfg["d_model"],
-        n_heads=cfg["n_heads"],
-        n_encoder_layers=cfg["n_encoder_layers"],
-        n_decoder_self_attn_layers=cfg["n_decoder_sa_layers"],
-        n_decoder_cross_attn_layers=cfg["n_decoder_ca_layers"],
-        max_agents=cfg["n_pursuers"] + cfg["n_evaders"] + 16,
-    ).to(device)
+    model = model_from_config(cfg, d_anchor=cfg["n_landmarks"]).to(device)
     state = torch.load(ckpt_path, map_location=device, weights_only=False)
     model.load_state_dict(state["model_state_dict"])
     model.eval()

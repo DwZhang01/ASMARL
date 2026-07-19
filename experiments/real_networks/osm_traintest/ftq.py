@@ -16,8 +16,10 @@ from __future__ import annotations
 import argparse, json, subprocess
 
 ROOT = "/home/zdw/codefiles/marl/gpe_mat"
-SCRATCH = "/tmp/claude-1007/-home-zdw-codefiles-marl-gpe-mat/75622615-8a75-4f06-867d-219595437491/scratchpad"
-OUT = f"{SCRATCH}/finaltest"
+# Canonical result dir (repointed from the 2026-07 session scratchpad after the
+# t3big fills finished; all prior finaltest JSONs were rescued/synced here).
+OUT = f"{ROOT}/experiments/real_networks/osm_traintest/results_fresh"
+LOGDIR = f"{ROOT}/experiments/real_networks/osm_traintest/logs"
 FT = f"{ROOT}/experiments/real_networks/dataset_finaltest"
 PC = "/data/zdw/ft_cache"
 S5 = [0, 1, 3, 42, 99]
@@ -153,8 +155,32 @@ def js_t3big():
     return J
 
 
+def js_citypair():
+    # City-level paired statistics (reviewer ask, 2026-07-13): re-run the
+    # main-table 3v5 cells so the output JSONs carry the per_graph key added to
+    # eval_arch._aggregate. Matched starts (rng_base + gi) pair each city across
+    # strategies/processes; citypair_stats.py turns these into paired Wilcoxon +
+    # bootstrap CIs vs Hungarian. 3v5 only (gen=False), Random skipped.
+    MOD = {"gnn": (EVGNN, "osm_gnn_af_sepcrit"), "encdec": (EVADO, "osm_adonly"),
+           "joint": (EVJOINT, "osm_jointall_ar_sepcrit")}
+    J = []
+    for scale in ("small", "medium", "large"):
+        out = f"citypair_base_{scale}.json"
+        J.append(dict(name=f"citypair_base_{scale}", out=out, keys=("base_3v5",),
+                      cmd=_cmd(EVGNN, "osm_gnn_af_sepcrit_s0", scale, out,
+                               "Hungarian,Greedy", gen=False)))
+        for m, (mod, ck) in MOD.items():
+            for sd in S5:
+                out = f"citypair_{m}_s{sd}_{scale}.json"
+                J.append(dict(name=f"citypair_{m}_s{sd}_{scale}", out=out,
+                              keys=("base_3v5",),
+                              cmd=_cmd(mod, f"{ck}_s{sd}", scale, out, "Trained",
+                                       gen=False)))
+    return J
+
+
 JOBSETS = {"finaltest": js_finaltest, "t4": js_t4, "t3": js_t3, "t7": js_t7,
-           "t8": js_t8, "t3big": js_t3big}
+           "t8": js_t8, "t3big": js_t3big, "citypair": js_citypair}
 
 
 def build_jobs(jobset):
@@ -183,7 +209,7 @@ def running_outs():
     outs = set()
     for line in ps.splitlines():
         marker = "eval_" in line or "diag_" in line
-        if "--out " in line and "/finaltest/" in line and marker:
+        if "--out " in line and "/results_fresh/" in line and marker:
             outs.add(line.split("--out ")[1].split()[0].split("/")[-1])
     return outs
 
@@ -217,7 +243,7 @@ def gpu_slots(gpus):
 
 
 def launch(job, gpu):
-    log = f"{OUT}/q_{job['name']}_gpu{gpu}.log"
+    log = f"{LOGDIR}/q_{job['name']}_gpu{gpu}.log"
     subprocess.Popen(f"cd {ROOT} && CUDA_VISIBLE_DEVICES={gpu} setsid nohup {job['cmd']} > {log} 2>&1 &",
                      shell=True, executable="/bin/bash")
     print(f"launched #{job['id']} {job['name']} on GPU{gpu}")

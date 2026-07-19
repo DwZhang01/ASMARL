@@ -305,6 +305,17 @@ def train_multigraph_loop(
             device=trainer.device,
         )
 
+    # Credit-assignment mode (mirrors PPOTrainer.train). Both flags default
+    # False, in which case every branch below reduces to the original code
+    # path byte-for-byte. getattr keeps duck-typed trainers working.
+    per_agent = bool(getattr(trainer, "per_agent", False))
+    dueling = bool(getattr(trainer, "dueling", False))
+    if per_agent and roller is not None:
+        raise NotImplementedError(
+            "per_agent_advantage + history_window>0 is not wired through the "
+            "multigraph bootstrap paths yet; run with history_window=0."
+        )
+
     for iteration in range(start_iter, cfg.n_iterations):
         trainer.iteration = iteration
         t_start = time.time()
@@ -324,13 +335,24 @@ def train_multigraph_loop(
             if roller is not None:
                 obs = roller.inject(obs)  # add agent_feat_history / history_mask
             with torch.no_grad():
-                actions, log_probs, entropy, v_sum = model.act(**obs)
+                if per_agent:
+                    # v_sum then carries the per-agent values (B, N_p).
+                    actions, log_probs, entropy, v_sum = model.act(
+                        **obs, agent_values=True
+                    )
+                else:
+                    actions, log_probs, entropy, v_sum = model.act(**obs)
             next_obs, rewards, dones, infos = env.step(actions)
 
             # FIX (C2/C6): bootstrap V(s_terminal) for time-limit truncations,
             # mirroring PPOTrainer.train (keeps the multigraph loop consistent).
             truncated = infos.get("truncated")
-            terminal_values = torch.zeros(cfg.n_envs, device=trainer.device)
+            if per_agent:
+                terminal_values = torch.zeros(
+                    cfg.n_envs, buffer.n_p, device=trainer.device
+                )
+            else:
+                terminal_values = torch.zeros(cfg.n_envs, device=trainer.device)
             if truncated is not None and bool(truncated.any()):
                 with torch.no_grad():
                     # Pass agent_mask so the obs_radius map tokens (padding) do not
@@ -343,12 +365,23 @@ def train_multigraph_loop(
                     # free), so passing None would TypeError -- gate on the roller.
                     hist_kw = ({"agent_feat_history": roller.hist,
                                 "history_mask": roller.mask} if roller is not None else {})
-                    tv = model.get_value(
-                        infos["terminal_agent_features"], infos["terminal_agent_ids"],
-                        agent_mask=infos.get("terminal_agent_mask"),
-                        **hist_kw,
-                    ).squeeze(-1)
-                terminal_values = tv * truncated.float()
+                    if per_agent:
+                        tv = model.get_value(
+                            infos["terminal_agent_features"],
+                            infos["terminal_agent_ids"],
+                            agent_mask=infos.get("terminal_agent_mask"),
+                            agent_values=True, n_pursuers=buffer.n_p,
+                            **hist_kw,
+                        )  # (B, N_p)
+                        terminal_values = tv * truncated.float().unsqueeze(-1)
+                    else:
+                        tv = model.get_value(
+                            infos["terminal_agent_features"],
+                            infos["terminal_agent_ids"],
+                            agent_mask=infos.get("terminal_agent_mask"),
+                            **hist_kw,
+                        ).squeeze(-1)
+                        terminal_values = tv * truncated.float()
 
             buffer.store(obs, actions, log_probs, v_sum, rewards, dones,
                          truncated=truncated, terminal_values=terminal_values)
@@ -363,15 +396,32 @@ def train_multigraph_loop(
         with torch.no_grad():
             hist_kw = ({"agent_feat_history": roller.hist,
                         "history_mask": roller.mask} if roller is not None else {})
-            last_value = model.get_value(
-                obs["agent_features"], obs["agent_ids"],
-                agent_mask=obs.get("agent_mask"),
-                **hist_kw,
-            )
+            if per_agent:
+                last_value = model.get_value(
+                    obs["agent_features"], obs["agent_ids"],
+                    agent_mask=obs.get("agent_mask"),
+                    agent_values=True, n_pursuers=buffer.n_p,
+                    **hist_kw,
+                )  # (B, N_p)
+            else:
+                last_value = model.get_value(
+                    obs["agent_features"], obs["agent_ids"],
+                    agent_mask=obs.get("agent_mask"),
+                    **hist_kw,
+                )
         buffer.compute_gae(last_value, cfg.gamma, cfg.gae_lambda)
+
+        # Freeze the dueling critic's counterfactual correction once per
+        # rollout (mirrors PPOTrainer.train); PPO epochs then optimize a
+        # fixed advantage, preserving clipped-surrogate semantics.
+        dueling_adv_std = (
+            trainer._inject_dueling_advantages() if dueling else 0.0
+        )
 
         # ---- PPO update ----
         metrics = trainer._ppo_update()
+        if dueling:
+            metrics["dueling_advantage_std"] = dueling_adv_std
 
         # ---- Logging ----
         elapsed = time.time() - t_start
@@ -406,6 +456,9 @@ def train_multigraph_loop(
                    f"| ent={metrics['entropy']:>5.3f} "
                    f"| kl={metrics['approx_kl']:>6.4f} "
                    f"| clip={metrics['clip_fraction']:>5.3f}")
+        if dueling:
+            log_msg += (f" | q_loss={metrics.get('dueling_q_loss', 0.0):>7.4f}"
+                        f" | cf_std={metrics.get('dueling_advantage_std', 0.0):>6.3f}")
         if iteration % log_interval == 0:
             print(log_msg)
             if wandb_log:

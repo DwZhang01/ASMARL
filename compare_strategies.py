@@ -27,7 +27,7 @@ import torch
 
 from graph_pe_env import VecGraphPursuitEvasionEnv, connect_leaves
 from graph_builder import build_graph  # FIX (C1): build the SAME topology as training
-from mat_score import MATScore
+from mat_score import MATScore, model_from_config
 
 
 # =============================================================================
@@ -542,15 +542,8 @@ def main():
     # Load model once (reused across evader strategies). Use training-time
     # max_agents (captured above) so the positional encoding matches the
     # saved state dict regardless of eval-time agent counts.
-    model = MATScore(
-        d_anchor=cfg["n_landmarks"],  # d_anchor == n_landmarks after compute
-        d_model=cfg["d_model"],
-        n_heads=cfg["n_heads"],
-        n_encoder_layers=cfg["n_encoder_layers"],
-        n_decoder_self_attn_layers=cfg["n_decoder_sa_layers"],
-        n_decoder_cross_attn_layers=cfg["n_decoder_ca_layers"],
-        max_agents=train_max_agents,
-    ).to(device)
+    model = model_from_config(cfg, d_anchor=cfg["n_landmarks"],
+                              max_agents=train_max_agents).to(device)
     state = torch.load(ckpt_path, map_location=device, weights_only=False)
     model.load_state_dict(state["model_state_dict"])
     model.eval()

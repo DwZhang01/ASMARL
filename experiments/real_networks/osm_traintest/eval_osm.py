@@ -86,6 +86,14 @@ def main():
         train_pool, ktrain = build_osm_pool("train", n_landmarks=common.N_LANDMARKS, device="cpu")
         test_pool, ktest = build_osm_pool("test", n_landmarks=common.N_LANDMARKS, device="cpu")
     K = max(K, ktrain, ktest)
+    if ktest > ktrain and cfg0.get("variant") != "mappo_mask":
+        # Pointer heads are width-agnostic, so when a fresh test tier is wider
+        # than the train pool (Medium/Large K=48 vs the Small pool's 37), the
+        # K-width init env must come from the test pool, whose widest graph
+        # realizes K (mirrors eval_adonly). The fixed-width MaskedMAPPO head
+        # keeps the original train pool and fails loudly on such tiers, as
+        # documented above.
+        train_pool = test_pool
     print(f"[eval] OSM test pool: {report(test_pool)} | eval action width K={K}")
     train_pool = common.entries_to(train_pool, device)
     test_entries = common.entries_to(pad_entries_to_k(test_pool, K), device)

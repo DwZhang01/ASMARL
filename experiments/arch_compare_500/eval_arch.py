@@ -41,8 +41,10 @@ def load_model_and_config(ckpt_dir: str, env, device):
     model = common.build_model(
         cfg["variant"], env, d_model=cfg["d_model"], n_heads=cfg["n_heads"],
         n_encoder_layers=cfg["n_encoder_layers"],
-        n_decoder_sa_layers=cfg["n_decoder_sa_layers"],
-        n_decoder_ca_layers=cfg["n_decoder_ca_layers"],
+        n_decoder_sa_layers=cfg.get("n_decoder_sa_layers", 1),
+        n_decoder_ca_layers=cfg.get("n_decoder_ca_layers", 1),
+        n_decoder_layers=cfg.get("n_decoder_layers", 1),
+        mlp_head=cfg.get("mlp_head", False),
         max_agents=cfg["n_pursuers"] + cfg["n_evaders"] + 16, device=device,
         history_window=cfg.get("history_window", 0),          # 0 for non-history ckpts
         history_query_mode=cfg.get("history_query_mode", "full"),
@@ -110,6 +112,14 @@ def _aggregate(per_graph: dict[str, list[dict]], n_e: int) -> dict:
             "mean_length": float(g_len.mean()),
             "mean_reward": float(g_rew.mean()),
             "n_graphs": len(glist),
+            # Per-graph (per-city) breakdown, in test_entries order. Matched
+            # starts (rng_base + gi reseed per strategy) make these pairable
+            # across strategies and processes for city-level paired statistics.
+            "per_graph": {
+                "capture_rate": [round(float(x), 6) for x in g_caprate],
+                "full_clear": [round(float(x), 6) for x in g_clear],
+                "length": [round(float(x), 3) for x in g_len],
+            },
         }
     return out
 

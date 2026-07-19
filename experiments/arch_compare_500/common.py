@@ -229,8 +229,9 @@ def build_env(
 
 
 def build_model(variant: str, env, *, d_model: int, n_heads: int,
-                n_encoder_layers: int, n_decoder_sa_layers: int,
-                n_decoder_ca_layers: int, max_agents: int, device,
+                n_encoder_layers: int, n_decoder_sa_layers: int = 1,
+                n_decoder_ca_layers: int = 1, max_agents: int, device,
+                n_decoder_layers: int = 1, mlp_head: bool = False,
                 history_window: int = 0, history_query_mode: str = "full",
                 disable_agent_id: bool = False, mask_stay: bool = False,
                 zero_local_occupancy: bool = False,
@@ -247,8 +248,21 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
     ``zero_local_occupancy``) are likewise wired for the parallel ``asmat``
     variant only; they fail loud on the other variants until plumbed through.
     """
-    ablate = disable_agent_id or mask_stay or zero_local_occupancy
-    if variant == "asmat":
+    if variant == "encdec_aiayn":
+        from mat_score import MATScoreAIAYN
+        if history_window:
+            raise NotImplementedError("history_window not wired for encdec_aiayn")
+        model = MATScoreAIAYN(
+            d_anchor=env.d_anchor, d_model=d_model, n_heads=n_heads,
+            n_encoder_layers=n_encoder_layers,
+            n_decoder_layers=n_decoder_layers, mlp_head=mlp_head,
+            max_agents=max_agents,
+            disable_agent_id=disable_agent_id, mask_stay=mask_stay,
+            zero_local_occupancy=zero_local_occupancy,
+            agent_dist_features=agent_dist_features,
+            staleness_features=staleness_features,
+        )
+    elif variant == "asmat":
         model = MATScore(
             d_anchor=env.d_anchor, d_model=d_model, n_heads=n_heads,
             n_encoder_layers=n_encoder_layers,
@@ -285,10 +299,11 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
     elif variant == "mappo_mask":
         if history_window > 0:
             raise NotImplementedError("history_window>0 unsupported for mappo_mask")
-        if ablate:
+        if mask_stay or zero_local_occupancy:
             raise NotImplementedError(
-                "architectural ablations unsupported for mappo_mask (slot MLP "
-                "has no agent-ID/stay/cross-attention to ablate the same way)."
+                "mask_stay / zero_local_occupancy unsupported for mappo_mask "
+                "(slot MLP has no stay/cross-attention to ablate the same way); "
+                "disable_agent_id IS supported (encoder-side sinusoidal ID)."
             )
         if agent_dist_features:
             raise NotImplementedError(
@@ -303,6 +318,7 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
             d_anchor=env.d_anchor, K=env.max_actions, d_model=d_model,
             n_heads=n_heads, n_encoder_layers=n_encoder_layers,
             max_agents=max_agents, neighbor_aware=True,   # FAIR control
+            disable_agent_id=disable_agent_id,
         )
     else:
         raise ValueError(f"unknown variant {variant!r}; choose from {VARIANTS}")

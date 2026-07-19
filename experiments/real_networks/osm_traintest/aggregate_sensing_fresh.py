@@ -8,23 +8,37 @@ families x 5 seeds) into per-tier tables and two figures:
 Reads results_sensing/sensing_fresh_{small,medium,large}.json (written by
 eval_sensing.py). Prints the cross-seed tables and the retention matrix.
 
-    python -m experiments.real_networks.osm_traintest.aggregate_sensing_fresh
+    python -m experiments.real_networks.osm_traintest.aggregate_sensing_fresh [set]
+
+where [set] selects the checkpoint generation: "fresh" (default, the
+previous-generation families in sensing_fresh_*.json) or "noid" (the final
+no-ID minimal-recipe families in sensing_noid_*.json).
 """
 from __future__ import annotations
 
 import json
 import os
+import sys
 
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RS = os.path.join(HERE, "results_sensing")
 
-FAM = {
-    "osm_adonly": ("AS-MAT enc-dec", "#1965B0", "o"),
-    "osm_gnn_af_sepcrit": ("AS-GNN", "#4EB265", "s"),
-    "osm_jointall_ar_sepcrit": ("AS-MAT joint", "#882E72", "^"),
+FAM_SETS = {
+    "fresh": {
+        "osm_adonly": ("AS-MAT enc-dec", "#1965B0", "o"),
+        "osm_gnn_af_sepcrit": ("AS-GNN", "#4EB265", "s"),
+        "osm_jointall_ar_sepcrit": ("AS-MAT joint", "#882E72", "^"),
+    },
+    "noid": {
+        "osm_aiayn_rel_noid": ("AS-MAT enc-dec", "#1965B0", "o"),
+        "osm_gnn_af_sepcrit_mb2048": ("AS-GNN", "#4EB265", "s"),
+        "osm_jointall_ar_sepcrit_noid": ("AS-MAT joint", "#882E72", "^"),
+    },
 }
+SET = sys.argv[1] if len(sys.argv) > 1 else "fresh"
+FAM = FAM_SETS[SET]
 SEEDS = [0, 1, 3, 42, 99]
 TIERS = {
     # tier -> (radii order, mean pairwise SPD L, mean diameter)
@@ -35,7 +49,7 @@ TIERS = {
 
 
 def load(tier: str) -> dict:
-    with open(os.path.join(RS, f"sensing_fresh_{tier}.json")) as f:
+    with open(os.path.join(RS, f"sensing_{SET}_{tier}.json")) as f:
         return json.load(f)["cells"]
 
 
@@ -101,7 +115,7 @@ def main():
     axes[0].set_ylabel("capture rate (%)")
     axes[0].legend(frameon=False, fontsize=8, loc="upper left")
     fig.tight_layout()
-    p1 = os.path.join(RS, "sensing_fresh_3scale.png")
+    p1 = os.path.join(RS, f"sensing_{SET}_3scale.png")
     fig.savefig(p1, dpi=200)
     print(f"\n[aggregate] plot -> {p1}")
 
@@ -126,7 +140,7 @@ def main():
     ax.legend(frameon=False, fontsize=7, title="line style: - small, -- medium, : large",
               title_fontsize=7)
     fig.tight_layout()
-    p2 = os.path.join(RS, "sensing_fresh_retention.png")
+    p2 = os.path.join(RS, f"sensing_{SET}_retention.png")
     fig.savefig(p2, dpi=200)
     print(f"[aggregate] plot -> {p2}")
 

@@ -18,7 +18,7 @@ import time
 
 import torch
 
-from mat_score import MATScore
+from mat_score import MATScore, MATScoreAIAYN
 from graph_pe_env import VecGraphPursuitEvasionEnv, connect_leaves
 from graph_builder import build_graph  # FIX (C1/C3): single source of truth for graph construction
 from ppo_trainer import PPOTrainer, PPOConfig
@@ -104,8 +104,21 @@ def parse_args():
     p.add_argument("--d_model", type=int, default=128)
     p.add_argument("--n_heads", type=int, default=4)
     p.add_argument("--n_encoder_layers", type=int, default=2)
-    p.add_argument("--n_decoder_sa_layers", type=int, default=1)
-    p.add_argument("--n_decoder_ca_layers", type=int, default=1)
+    p.add_argument("--decoder_layout", default="interleaved",
+                   choices=["interleaved", "two_stage"],
+                   help="interleaved (default) = AIAYN layout: post-norm, each "
+                        "decoder layer = self-attn + cross-attn + one FFN, "
+                        "Linear scoring head (the paper's AS-MAT enc-dec since "
+                        "2026-07-14); two_stage = the pre-norm legacy layout "
+                        "(self-attn blocks then cross-attn blocks).")
+    p.add_argument("--n_decoder_layers", type=int, default=1,
+                   help="interleaved decoder depth (decoder_layout=interleaved)")
+    p.add_argument("--mlp_head", action="store_true",
+                   help="interleaved layout: core scoring MLP instead of Linear")
+    p.add_argument("--n_decoder_sa_layers", type=int, default=1,
+                   help="two_stage layout only")
+    p.add_argument("--n_decoder_ca_layers", type=int, default=1,
+                   help="two_stage layout only")
 
     # PPO
     p.add_argument("--n_envs", type=int, default=16)
@@ -129,6 +142,16 @@ def parse_args():
                    help="Linearly decay the learning rate to 0 over the run.")
     p.add_argument("--clip_value_loss", action="store_true",
                    help="PPO-style value clipping around the rollout value.")
+    p.add_argument("--per_agent_advantage", action="store_true",
+                   help="Use the existing per-pursuer V_i + GAE path.")
+    p.add_argument("--dueling_critic", action="store_true",
+                   help="Add the counterfactual dueling critic on top of "
+                        "per-agent GAE (implies --per_agent_advantage).")
+    p.add_argument("--dueling_advantage_coef", type=float, default=1.0,
+                   help="Coefficient of the fixed counterfactual residual added "
+                        "to each rollout's per-agent GAE.")
+    p.add_argument("--dueling_q_coef", type=float, default=1.0,
+                   help="Dueling Q-regression weight relative to vf_coef.")
 
     # Infrastructure
     p.add_argument("--device", type=str, default="cpu")
@@ -158,6 +181,9 @@ def parse_args():
 
 def main():
     args = parse_args()
+    if args.dueling_critic and not args.per_agent_advantage:
+        args.per_agent_advantage = True
+        print("Dueling critic enabled: also enabling per-agent GAE.")
 
     # --- Seed ---
     torch.manual_seed(args.seed)
@@ -222,15 +248,26 @@ def main():
     print(f"Env: {env}")
 
     # --- Model ---
-    model = MATScore(
-        d_anchor=env.d_anchor,
-        d_model=args.d_model,
-        n_heads=args.n_heads,
-        n_encoder_layers=args.n_encoder_layers,
-        n_decoder_self_attn_layers=args.n_decoder_sa_layers,
-        n_decoder_cross_attn_layers=args.n_decoder_ca_layers,
-        max_agents=args.n_pursuers + args.n_evaders + 16,  # headroom
-    ).to(device)
+    if args.decoder_layout == "interleaved":
+        model = MATScoreAIAYN(
+            d_anchor=env.d_anchor,
+            d_model=args.d_model,
+            n_heads=args.n_heads,
+            n_encoder_layers=args.n_encoder_layers,
+            n_decoder_layers=args.n_decoder_layers,
+            mlp_head=args.mlp_head,
+            max_agents=args.n_pursuers + args.n_evaders + 16,  # headroom
+        ).to(device)
+    else:
+        model = MATScore(
+            d_anchor=env.d_anchor,
+            d_model=args.d_model,
+            n_heads=args.n_heads,
+            n_encoder_layers=args.n_encoder_layers,
+            n_decoder_self_attn_layers=args.n_decoder_sa_layers,
+            n_decoder_cross_attn_layers=args.n_decoder_ca_layers,
+            max_agents=args.n_pursuers + args.n_evaders + 16,  # headroom
+        ).to(device)
 
     n_params = sum(p.numel() for p in model.parameters())
     print(f"Model: {n_params:,} parameters, d_model={args.d_model}")
@@ -250,6 +287,10 @@ def main():
         target_kl=args.target_kl,
         anneal_lr=args.anneal_lr,
         clip_value_loss=args.clip_value_loss,
+        per_agent_advantage=args.per_agent_advantage,
+        dueling_critic=args.dueling_critic,
+        dueling_advantage_coef=args.dueling_advantage_coef,
+        dueling_q_coef=args.dueling_q_coef,
         lr=args.lr,
         total_timesteps=args.total_timesteps,
         log_interval=args.log_interval,
@@ -322,6 +363,8 @@ def main():
             wandb.log({
                 "train/policy_loss": metrics["policy_loss"],
                 "train/value_loss": metrics["value_loss"],
+                "train/dueling_q_loss": metrics["dueling_q_loss"],
+                "train/dueling_advantage_std": metrics["dueling_advantage_std"],
                 "train/entropy": metrics["entropy"],
                 "train/approx_kl": metrics["approx_kl"],
                 "train/clip_fraction": metrics["clip_fraction"],

@@ -483,6 +483,17 @@ class PPOConfig:
     # With False (default) every code path is byte-identical to the original.
     per_agent_advantage: bool = False
 
+    # Optional dueling counterfactual correction ON TOP OF per-agent GAE.
+    # Requires per_agent_advantage=True and a MATScore-compatible model. At the
+    # end of each rollout the frozen old critic computes
+    #   A_cf_i = A_tilde_i(s,u_-i,u_i) - E_{a~pi_i} A_tilde_i(s,u_-i,a),
+    # then the actor receives A_GAE_i + dueling_advantage_coef * A_cf_i.
+    # During PPO updates the chosen dueling Q is regressed to the same per-agent
+    # lambda-return; dueling_q_coef is relative to vf_coef. Defaults are inert.
+    dueling_critic: bool = False
+    dueling_advantage_coef: float = 1.0
+    dueling_q_coef: float = 1.0
+
     @property
     def batch_size(self) -> int:
         return self.rollout_length * self.n_envs
@@ -524,6 +535,27 @@ class PPOTrainer:
         self.device = torch.device(device)
         self.log_fn = log_fn or self._default_log
 
+        # Credit-assignment mode must be known before the optimizer is built:
+        # enabling the dueling critic attaches its trainable head to the model.
+        self.per_agent = bool(getattr(config, "per_agent_advantage", False))
+        self.dueling = bool(getattr(config, "dueling_critic", False))
+        if self.dueling:
+            if not self.per_agent:
+                raise ValueError(
+                    "dueling_critic=True requires per_agent_advantage=True"
+                )
+            if float(getattr(config, "dueling_advantage_coef", 1.0)) < 0.0:
+                raise ValueError("dueling_advantage_coef must be >= 0")
+            if float(getattr(config, "dueling_q_coef", 1.0)) < 0.0:
+                raise ValueError("dueling_q_coef must be >= 0")
+            enable = getattr(model, "enable_dueling_critic", None)
+            if enable is None:
+                raise TypeError(
+                    "dueling_critic requires a model exposing "
+                    "enable_dueling_critic() and evaluate_dueling()"
+                )
+            enable().to(self.device)
+
         self.optimizer = torch.optim.Adam(
             model.parameters(), lr=config.lr, eps=config.eps
         )
@@ -534,11 +566,6 @@ class PPOTrainer:
         # (they fall back to n_agents / no mask, i.e. the original behaviour).
         n_obs_slots = getattr(env, "n_obs_slots", env.n_agents)
         use_agent_mask = getattr(env, "uses_agent_mask", False)
-
-        # MAT-style per-agent credit assignment (opt-in; see PPOConfig).
-        # getattr keeps custom / legacy config objects without the field
-        # working exactly as before (treated as False).
-        self.per_agent = bool(getattr(config, "per_agent_advantage", False))
 
         # Cross-timestep history window (opt-in). Read from the model so the
         # buffer allocates the per-step temporal window. history_window == 0
@@ -620,6 +647,8 @@ class PPOTrainer:
             "global_step": [],
             "policy_loss": [],
             "value_loss": [],
+            "dueling_q_loss": [],
+            "dueling_advantage_std": [],
             "entropy": [],
             "approx_kl": [],
             "clip_fraction": [],
@@ -704,8 +733,14 @@ class PPOTrainer:
                     )
             self.buffer.compute_gae(last_value, cfg.gamma, cfg.gae_lambda)
 
+            # Freeze the old dueling critic's counterfactual correction once
+            # per rollout. PPO epochs then optimize against a fixed advantage,
+            # preserving the usual clipped-surrogate semantics.
+            dueling_adv_std = self._inject_dueling_advantages() if self.dueling else 0.0
+
             # ============ PPO update ============
             metrics = self._ppo_update()
+            metrics["dueling_advantage_std"] = dueling_adv_std
 
             # ============ Logging ============
             elapsed = time.time() - t_start
@@ -725,6 +760,8 @@ class PPOTrainer:
             history["global_step"].append(self.global_step)
             history["policy_loss"].append(metrics["policy_loss"])
             history["value_loss"].append(metrics["value_loss"])
+            history["dueling_q_loss"].append(metrics["dueling_q_loss"])
+            history["dueling_advantage_std"].append(metrics["dueling_advantage_std"])
             history["entropy"].append(metrics["entropy"])
             history["approx_kl"].append(metrics["approx_kl"])
             history["clip_fraction"].append(metrics["clip_fraction"])
@@ -744,6 +781,42 @@ class PPOTrainer:
 
         return history
 
+    @torch.no_grad()
+    def _inject_dueling_advantages(self) -> float:
+        """Add a fixed COMA-style residual to the existing per-agent GAE.
+
+        ``get_minibatches(shuffle=False)`` enumerates flattened (t,b) rows in
+        t-major/b-minor order. Concatenating its chosen counterfactual
+        advantages therefore reconstructs ``(T,B,N_p)`` without storing any
+        extra rollout tensors. Returns the active-entry standard deviation for
+        diagnostics.
+        """
+        if not self.dueling:
+            return 0.0
+
+        corrections = []
+        for batch in self.buffer.get_minibatches(
+            self.config.minibatch_size, shuffle=False
+        ):
+            _, _, _, _, cf_all = self.model.evaluate_dueling(
+                **batch["obs"], actions=batch["actions"]
+            )
+            chosen_cf = cf_all.gather(
+                -1, batch["actions"].unsqueeze(-1)
+            ).squeeze(-1)
+            corrections.append(chosen_cf.view(-1, self.buffer.n_p))
+
+        cf = torch.cat(corrections, dim=0).view(
+            self.buffer.T, self.buffer.B, self.buffer.n_p
+        )
+        coef = float(getattr(self.config, "dueling_advantage_coef", 1.0))
+        self.buffer.advantages.add_(coef * cf)
+
+        active_cf = cf[self.buffer.agent_active]
+        if active_cf.numel() <= 1:
+            return 0.0
+        return float(active_cf.std())
+
     def _ppo_update(self) -> dict[str, float]:
         """Run PPO update epochs. Returns aggregated metrics.
 
@@ -758,6 +831,7 @@ class PPOTrainer:
         vclip = cfg.value_clip_range if cfg.value_clip_range is not None else cfg.clip_eps
         all_policy_loss = []
         all_value_loss = []
+        all_dueling_q_loss = []
         all_entropy = []
         all_approx_kl = []
         all_clip_frac = []
@@ -783,9 +857,19 @@ class PPOTrainer:
                     # ("agent_active"; all-True when the env has no deaths).
                     # torch.where (not multiply-by-mask) so a non-finite value
                     # on an inactive entry can never leak into the sums.
-                    new_log_probs, entropy, new_values = self.model.evaluate(
-                        **batch["obs"], actions=batch["actions"], agent_values=True
-                    )
+                    if self.dueling:
+                        (new_log_probs, entropy, new_values,
+                         q_all, _) = self.model.evaluate_dueling(
+                            **batch["obs"], actions=batch["actions"]
+                        )
+                        chosen_q = q_all.gather(
+                            -1, batch["actions"].unsqueeze(-1)
+                        ).squeeze(-1).view_as(batch["returns"])
+                    else:
+                        new_log_probs, entropy, new_values = self.model.evaluate(
+                            **batch["obs"], actions=batch["actions"], agent_values=True
+                        )
+                        chosen_q = None
 
                     active = batch["agent_active"]            # (K, N_p) bool
                     flat_active = active.reshape(-1)          # (K * N_p,)
@@ -834,6 +918,15 @@ class PPOTrainer:
                         v_err = torch.max(v_err, (v_clipped - batch["returns"]).pow(2))
                     value_loss = v_err.mean()
 
+                    # The dueling branch learns the action-conditioned residual
+                    # against the SAME per-agent lambda-return. Its V_i base and
+                    # encoder context are detached inside evaluate_dueling(), so
+                    # this auxiliary loss updates only the counterfactual head.
+                    if chosen_q is not None:
+                        dueling_q_loss = F.mse_loss(chosen_q, batch["returns"])
+                    else:
+                        dueling_q_loss = value_loss.new_zeros(())
+
                     # Entropy bonus, masked mean
                     entropy_loss = -torch.where(flat_active, entropy, zero).sum() / denom
                 else:
@@ -869,9 +962,15 @@ class PPOTrainer:
 
                     # Entropy bonus
                     entropy_loss = -entropy.mean()
+                    dueling_q_loss = value_loss.new_zeros(())
 
                 # Total loss
-                loss = policy_loss + cfg.vf_coef * value_loss + cfg.ent_coef * entropy_loss
+                q_coef = float(getattr(cfg, "dueling_q_coef", 1.0))
+                loss = (
+                    policy_loss
+                    + cfg.vf_coef * (value_loss + q_coef * dueling_q_loss)
+                    + cfg.ent_coef * entropy_loss
+                )
 
                 self.optimizer.zero_grad()
                 loss.backward()
@@ -897,6 +996,7 @@ class PPOTrainer:
 
                 all_policy_loss.append(policy_loss.item())
                 all_value_loss.append(value_loss.item())
+                all_dueling_q_loss.append(dueling_q_loss.item())
                 all_entropy.append(-entropy_loss.item())
                 all_approx_kl.append(approx_kl)
                 all_clip_frac.append(clip_frac)
@@ -911,6 +1011,7 @@ class PPOTrainer:
         return {
             "policy_loss": sum(all_policy_loss) / len(all_policy_loss),
             "value_loss": sum(all_value_loss) / len(all_value_loss),
+            "dueling_q_loss": sum(all_dueling_q_loss) / len(all_dueling_q_loss),
             "entropy": sum(all_entropy) / len(all_entropy),
             "approx_kl": sum(all_approx_kl) / len(all_approx_kl),
             "clip_fraction": sum(all_clip_frac) / len(all_clip_frac),
@@ -925,6 +1026,9 @@ class PPOTrainer:
         parts.append(f"len={metrics['mean_episode_length']:>5.1f}")
         parts.append(f"π_loss={metrics['policy_loss']:>8.4f}")
         parts.append(f"v_loss={metrics['value_loss']:>8.4f}")
+        if metrics.get("dueling_q_loss", 0.0) != 0.0:
+            parts.append(f"q_loss={metrics['dueling_q_loss']:>8.4f}")
+            parts.append(f"cf_std={metrics.get('dueling_advantage_std', 0.0):>6.3f}")
         parts.append(f"ent={metrics['entropy']:>5.3f}")
         parts.append(f"kl={metrics['approx_kl']:>7.4f}")
         parts.append(f"clip={metrics['clip_fraction']:>5.3f}")

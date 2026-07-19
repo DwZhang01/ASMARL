@@ -40,9 +40,49 @@ from compare_strategies import (
 from extensions.agent_dist_only.env_wrap import make_anchor_free
 
 
+def make_permuted_model_strategy(env, model, seed: int):
+    """Evaluate after reordering each pursuer's valid non-stay action slots.
+
+    Candidate features, IDs, and masks are permuted together, and the sampled
+    slot is mapped back before ``env.step``.  Thus the physical policy input is
+    unchanged as a set; only its presentation order changes.  Slot 0 (stay)
+    remains fixed because it has a stable semantic in the deployed protocol.
+    """
+    if hasattr(model, "bind_env"):
+        model.bind_env(env)
+    gen = torch.Generator(device="cpu").manual_seed(int(seed))
+
+    def strategy(obs):
+        mask = obs["neighbor_mask"]
+        rows, width = mask.shape
+        order = torch.arange(width).repeat(rows, 1)
+        mask_cpu = mask.detach().cpu()
+        for row in range(rows):
+            n_valid = int((~mask_cpu[row]).sum())
+            if n_valid > 2:
+                p = 1 + torch.randperm(n_valid - 1, generator=gen)
+                order[row, 1:n_valid] = p
+        order = order.to(mask.device)
+        pobs = dict(obs)
+        for key in ("neighbor_features", "neighbor_agent_ids", "neighbor_mask"):
+            value = obs[key]
+            gather = order
+            while gather.ndim < value.ndim:
+                gather = gather.unsqueeze(-1)
+            gather = gather.expand(*value.shape)
+            pobs[key] = value.gather(1, gather)
+        with torch.no_grad():
+            actions, _, _, _ = model.act(**pobs, deterministic=False)
+        original = order.gather(1, actions.view(-1, 1)).squeeze(1)
+        return original.to(env.device)
+
+    return strategy
+
+
 def run_eval_adonly(model, cfg, full_pool, K, test_entries, device, *,
                     n_pursuers, n_evaders, n_episodes, strategies, rng_base=12345,
-                    sensing_radius=None):
+                    sensing_radius=None, permute_action_slots=False,
+                    permutation_seed=20260719, policy_seed=None):
     """Mirror of eval_arch.run_eval, but the eval env is patched anchor-free so
     the model receives the 8-dim [type, nearby, agent_dist] features it trained on.
 
@@ -67,7 +107,10 @@ def run_eval_adonly(model, cfg, full_pool, K, test_entries, device, *,
             dist_mat, next_step_mat = dist_mat.to(device), next_step_mat.to(device)
         for sname in strategies:
             if sname == "Trained":
-                if int(getattr(model, "history_window", 0)) > 0:
+                if permute_action_slots:
+                    fn = make_permuted_model_strategy(
+                        env, model, seed=permutation_seed + gi)
+                elif int(getattr(model, "history_window", 0)) > 0:
                     fn = make_history_model_strategy(env, model, deterministic=False)
                 else:
                     fn = make_model_strategy(env, model, deterministic=False)
@@ -81,6 +124,11 @@ def run_eval_adonly(model, cfg, full_pool, K, test_entries, device, *,
             else:
                 raise ValueError(sname)
             env._rng.manual_seed(rng_base + gi)        # matched starts across strategies
+            if sname == "Trained" and policy_seed is not None:
+                # Candidate-order A/Bs need the SAME categorical draws as
+                # their canonical-order controls; otherwise policy sampling
+                # noise would be confounded with the slot permutation.
+                torch.manual_seed(int(policy_seed) + gi)
             per_graph[sname].append(evaluate_strategy(env, fn, needs_obs, max_steps))
         if (gi + 1) % 50 == 0 or gi + 1 == len(test_entries):
             print(f"  eval {gi+1}/{len(test_entries)} graphs done")

@@ -682,6 +682,142 @@ class DecentralizedDecoder(nn.Module):
 
 
 # =============================================================================
+# Optional per-agent dueling / counterfactual critic
+# =============================================================================
+
+class DuelingCounterfactualHead(nn.Module):
+    """Training-only counterfactual advantage head for per-agent GAE.
+
+    For queried pursuer ``i`` this head scores every candidate action while
+    attending to the centralized state and the *other* pursuers' sampled action
+    tokens.  Its own sampled-action token is masked, so the raw output has the
+    COMA-style semantics ``A_tilde_i(s, u_-i, a_i)``.  :class:`MATScore`
+    subtracts the current-policy expectation over ``a_i`` and forms the dueling
+    critic
+
+        Q_i = stopgrad(V_i) + A_tilde_i - E_pi[A_tilde_i].
+
+    The actor encoder is supplied as a detached feature tensor by
+    ``MATScore.evaluate_dueling``.  Consequently the auxiliary Q regression
+    updates this head only; the original actor/value backbone is still trained
+    by the existing PPO + per-agent-GAE losses.
+    """
+
+    def __init__(
+        self,
+        feature_dim: int,
+        d_model: int,
+        n_heads: int,
+        max_agents: int,
+        d_ff: int | None = None,
+        dropout: float = 0.0,
+    ):
+        super().__init__()
+        self.d_model = d_model
+        self.slot_proj = nn.Linear(feature_dim, d_model)
+        self.action_proj = nn.Linear(feature_dim, d_model)
+        self.agent_id_enc = SinusoidalAgentIDEncoding(d_model, max_agents)
+        self.slot_self_attn = TransformerBlock(d_model, n_heads, d_ff, dropout)
+        self.context_attn = CrossAttentionBlock(d_model, n_heads, d_ff, dropout)
+        self.advantage_head = nn.Sequential(
+            nn.LayerNorm(d_model),
+            nn.Linear(d_model, d_model // 2),
+            nn.GELU(),
+            nn.Linear(d_model // 2, 1),
+        )
+
+        # The first rollout must reproduce the original per-agent GAE exactly.
+        # Zeroing only the final layer makes every initial counterfactual
+        # correction exactly zero while still allowing that layer to learn from
+        # the first Q-regression update.
+        nn.init.zeros_(self.advantage_head[-1].weight)
+        nn.init.zeros_(self.advantage_head[-1].bias)
+
+    def forward(
+        self,
+        encoder_emb: torch.Tensor,
+        neighbor_features: torch.Tensor,
+        neighbor_agent_ids: torch.Tensor,
+        actions: torch.Tensor,
+        n_pursuers: int,
+        agent_mask: torch.Tensor | None = None,
+        neighbor_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Return raw ``A_tilde_i(s,u_-i,.)`` for every valid action slot.
+
+        Shapes follow the actor decoder: state tensors have leading batch ``B``
+        and candidate tensors have leading batch ``B * n_pursuers``.
+        """
+        B, n_p = encoder_emb.size(0), n_pursuers
+        Bp, _, feat_dim = neighbor_features.shape
+        if Bp != B * n_p:
+            raise ValueError(
+                f"dueling critic expected B*n_p={B*n_p} candidate rows, got {Bp}"
+            )
+
+        device = neighbor_features.device
+
+        # Chosen action of every pursuer -> action tokens (B, n_p, d).  These
+        # are used only as u_-i context; the queried pursuer's own token is
+        # masked below, which is the counterfactual invariance condition.
+        chosen = neighbor_features.gather(
+            1, actions.view(Bp, 1, 1).expand(-1, 1, feat_dim)
+        ).squeeze(1).view(B, n_p, feat_dim)
+        pursuer_ids = torch.arange(n_p, device=device)
+        action_tokens = (
+            self.action_proj(chosen)
+            + self.agent_id_enc(pursuer_ids).unsqueeze(0)
+        )
+
+        n_state = encoder_emb.size(1)
+        state_exp = encoder_emb.repeat_interleave(n_p, dim=0)
+        action_exp = action_tokens.repeat_interleave(n_p, dim=0)
+        context = torch.cat([state_exp, action_exp], dim=1)
+
+        # State padding plus a diagonal mask over action tokens.  For row
+        # (b,i), state tokens and u_-i stay visible, u_i is hidden.
+        if agent_mask is None:
+            state_invalid = torch.zeros(B, n_state, dtype=torch.bool, device=device)
+        else:
+            state_invalid = agent_mask
+        state_invalid = state_invalid.repeat_interleave(n_p, dim=0)
+        action_invalid = torch.zeros(Bp, n_p, dtype=torch.bool, device=device)
+        query_ids = torch.arange(Bp, device=device) % n_p
+        action_invalid[torch.arange(Bp, device=device), query_ids] = True
+        context_mask = torch.cat([state_invalid, action_invalid], dim=1)
+        context_mask = context_mask.unsqueeze(1).unsqueeze(2)
+
+        x = self.slot_proj(neighbor_features)
+        safe_ids = neighbor_agent_ids.clamp(min=0)
+        is_agent = (neighbor_agent_ids >= 0).unsqueeze(-1).float()
+        x = x + self.agent_id_enc(safe_ids) * is_agent
+        # Explicit queried-pursuer identity on every candidate. This remains
+        # informative even for n_pursuers=1 (where u_-i is empty) and avoids
+        # relying on the stay slot being present to identify the deciding agent.
+        x = x + self.agent_id_enc(query_ids).unsqueeze(1)
+
+        # Defend the same impossible-but-dangerous all-padded row as the actor:
+        # expose slot 0 to self-attention so scaled-dot-product attention cannot
+        # produce NaNs.  The raw output is zeroed on padded slots afterwards.
+        safe_neighbor_mask = neighbor_mask
+        if neighbor_mask is not None:
+            all_masked = neighbor_mask.all(dim=-1)
+            if bool(all_masked.any()):
+                safe_neighbor_mask = neighbor_mask.clone()
+                safe_neighbor_mask[all_masked, 0] = False
+        self_mask = (
+            safe_neighbor_mask.unsqueeze(1).unsqueeze(2)
+            if safe_neighbor_mask is not None else None
+        )
+        x = self.slot_self_attn(x, self_mask)
+        x = self.context_attn(x, context, kv_mask=context_mask)
+        raw_advantages = self.advantage_head(x).squeeze(-1)
+        if neighbor_mask is not None:
+            raw_advantages = raw_advantages.masked_fill(neighbor_mask, 0.0)
+        return raw_advantages
+
+
+# =============================================================================
 # Full model
 # =============================================================================
 
@@ -724,10 +860,15 @@ class MATScore(nn.Module):
         super().__init__()
         self.d_model = d_model
         self.d_anchor = d_anchor
+        self.n_heads = n_heads
+        self.max_agents = max_agents
+        self.d_ff = d_ff
+        self.dropout = dropout
         # agent_dist_features appends 4 aggregate agent-distance columns to every
         # per-vertex feature row; encoder + decoder size their input projection
         # accordingly (off => byte-identical d_anchor+4 projection).
         self.agent_dist_features = agent_dist_features
+        self.staleness_features = staleness_features
         # history_window > 0 swaps in the cross-timestep temporal encoder; 0
         # keeps the original memoryless CentralizedEncoder (byte-identical).
         # history_query_mode: "full" (causal self-attn over all frames) or
@@ -793,6 +934,34 @@ class MATScore(nn.Module):
         self.decoder.zero_local_occ = zero_local_occupancy
         self.decoder.mask_stay = mask_stay
 
+        # Training-only and opt-in.  PPOTrainer calls enable_dueling_critic()
+        # before constructing its optimizer when the corresponding per-agent
+        # config flag is set.  Keeping this as None by default means old models,
+        # checkpoints, parameter counts, and the shared-GAE path are unchanged.
+        self.dueling_critic_head: DuelingCounterfactualHead | None = None
+
+    def enable_dueling_critic(self) -> DuelingCounterfactualHead:
+        """Attach (once) the optional counterfactual advantage head.
+
+        This method is deliberately idempotent so training factories and
+        checkpoint-loading factories may both call it safely.
+        """
+        if self.dueling_critic_head is None:
+            feature_dim = (
+                self.d_anchor
+                + (8 if self.agent_dist_features else 4)
+                + (2 if self.staleness_features else 0)
+            )
+            self.dueling_critic_head = DuelingCounterfactualHead(
+                feature_dim=feature_dim,
+                d_model=self.d_model,
+                n_heads=self.n_heads,
+                max_agents=self.max_agents,
+                d_ff=self.d_ff,
+                dropout=self.dropout,
+            )
+        return self.dueling_critic_head
+
     def forward(
         self,
         agent_features: torch.Tensor,
@@ -854,8 +1023,9 @@ class MATScore(nn.Module):
         neighbor_mask: torch.Tensor | None = None,
         agent_feat_history: torch.Tensor | None = None,
         history_mask: torch.Tensor | None = None,
+        return_encoder_emb: bool = False,
         **kwargs,  # noqa: ARG002 -- absorbs extra obs keys; see forward()
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    ):
         """Full forward pass that ALSO returns the encoder's per-token values.
 
         This is the single shared implementation: :meth:`forward` delegates
@@ -875,6 +1045,8 @@ class MATScore(nn.Module):
                 Pursuer tokens occupy indices 0..n_pursuers-1 and are never
                 masked, so ``v_per_agent[:, :n_pursuers, 0]`` is a clean
                 (B, n_pursuers) slice of the acting agents' values.
+            encoder_emb:   returned as a fifth item only when the private
+                ``return_encoder_emb`` switch is True (dueling critic path).
         """
         B = agent_features.size(0)
 
@@ -898,7 +1070,8 @@ class MATScore(nn.Module):
             neighbor_mask, enc_mask_exp,
         )
 
-        return v_sum, action_logits, action_probs, v_per_agent
+        result = (v_sum, action_logits, action_probs, v_per_agent)
+        return (*result, encoder_emb) if return_encoder_emb else result
 
     # ------------------------------------------------------------------
     # Convenience methods for PPO integration
@@ -1015,6 +1188,66 @@ class MATScore(nn.Module):
         entropy = dist.entropy()
 
         return log_probs, entropy, value
+
+    def evaluate_dueling(
+        self,
+        agent_features: torch.Tensor,
+        agent_ids: torch.Tensor,
+        neighbor_features: torch.Tensor,
+        neighbor_agent_ids: torch.Tensor,
+        actions: torch.Tensor,
+        n_pursuers: int,
+        agent_mask: torch.Tensor | None = None,
+        neighbor_mask: torch.Tensor | None = None,
+        **kwargs,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Evaluate PPO actions and the optional dueling critic in one pass.
+
+        Returns ``(log_probs, entropy, V_i, Q_all, A_cf_all)``. ``Q_all`` and
+        ``A_cf_all`` use the flat actor layout ``(B*n_pursuers, max_actions)``.
+        The counterfactual advantages are centered under the detached current
+        policy on every row. This API is used only by the opt-in per-agent
+        dueling-GAE trainer path; regular ``act``/``evaluate`` are unchanged.
+        """
+        if self.dueling_critic_head is None:
+            raise RuntimeError(
+                "dueling critic is not enabled; call enable_dueling_critic() "
+                "before constructing the optimizer"
+            )
+
+        _, _, action_probs, v_per_agent, encoder_emb = self._forward_full(
+            agent_features, agent_ids,
+            neighbor_features, neighbor_agent_ids,
+            n_pursuers, agent_mask, neighbor_mask,
+            return_encoder_emb=True,
+            **kwargs,
+        )
+        values = v_per_agent[:, :n_pursuers, 0]
+        dist = Categorical(probs=action_probs)
+        log_probs = dist.log_prob(actions)
+        entropy = dist.entropy()
+
+        # Q regression is deliberately isolated from the original actor/value
+        # representation: the critic consumes detached encoder features, and
+        # V_i below is also detached. Only this auxiliary head learns from Q.
+        raw_advantages = self.dueling_critic_head(
+            encoder_emb.detach(),
+            neighbor_features,
+            neighbor_agent_ids,
+            actions,
+            n_pursuers,
+            agent_mask=agent_mask,
+            neighbor_mask=neighbor_mask,
+        )
+        policy_baseline = (
+            action_probs.detach() * raw_advantages
+        ).sum(dim=-1, keepdim=True)
+        cf_advantages = raw_advantages - policy_baseline
+        if neighbor_mask is not None:
+            cf_advantages = cf_advantages.masked_fill(neighbor_mask, 0.0)
+
+        q_all = values.detach().reshape(-1, 1) + cf_advantages
+        return log_probs, entropy, values, q_all, cf_advantages
 
     def get_value(
         self,
@@ -1269,6 +1502,429 @@ def collate_observations(obs_list: list[dict], device: torch.device = torch.devi
         "neighbor_mask": neighbor_mask,
         "agent_mask": agent_mask,
     }
+
+
+# =============================================================================
+# AIAYN-layout enc-dec (post-norm, interleaved decoder) -- the AS-MAT (enc-dec)
+# instance of the paper since 2026-07-14. Implements the original Transformer
+# figure adapted to action scoring: post-norm sublayers, decoder layer =
+# self-attn -> cross-attn -> one FFN, single-Linear scoring head. MATScoreAIAYN
+# subclasses MATScore and swaps only the encoder/decoder, so act/evaluate/
+# get_value and the whole PPO stack are inherited unchanged. The pre-norm
+# two-stage classes above are UNTOUCHED and keep loading every older
+# checkpoint; select by config key "variant": "encdec_aiayn" (or train.py
+# --decoder_layout interleaved, the default for new runs).
+# =============================================================================
+
+
+def _ffn(d_model: int, d_ff: int, dropout: float) -> nn.Sequential:
+    """Position-wise feed-forward, same shape/activation as the core blocks."""
+    return nn.Sequential(
+        nn.Linear(d_model, d_ff),
+        nn.GELU(),
+        nn.Dropout(dropout),
+        nn.Linear(d_ff, d_model),
+        nn.Dropout(dropout),
+    )
+
+
+def _feat_width(d_anchor: int, agent_dist_features: bool, staleness_features: bool) -> int:
+    """Input width, identical to the core model's expression."""
+    return (d_anchor + (8 if agent_dist_features else 4)
+            + (2 if staleness_features else 0))
+
+
+class PostNormEncoderLayer(nn.Module):
+    """AIAYN encoder layer: x = LN(x + SelfAttn(x)); x = LN(x + FFN(x))."""
+
+    def __init__(self, d_model: int, n_heads: int, d_ff: int | None = None,
+                 dropout: float = 0.0):
+        super().__init__()
+        d_ff = d_ff or 4 * d_model
+        self.self_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.ln1 = nn.LayerNorm(d_model)
+        self.ffn = _ffn(d_model, d_ff, dropout)
+        self.ln2 = nn.LayerNorm(d_model)
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
+        x = self.ln1(x + self.self_attn(x, x, x, mask))
+        x = self.ln2(x + self.ffn(x))
+        return x
+
+
+class PostNormDecoderLayer(nn.Module):
+    """AIAYN decoder layer: self-attn -> cross-attn -> FFN, post-norm around each.
+
+    One FFN per LAYER (after the cross-attention), exactly as in the AIAYN
+    decoder; the core model instead gives every attention block its own FFN.
+    The bottom self-attention is NOT causally masked (candidates carry no
+    order), matching the core decoder.
+    """
+
+    def __init__(self, d_model: int, n_heads: int, d_ff: int | None = None,
+                 dropout: float = 0.0):
+        super().__init__()
+        d_ff = d_ff or 4 * d_model
+        self.self_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.ln1 = nn.LayerNorm(d_model)
+        self.cross_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.ln2 = nn.LayerNorm(d_model)
+        self.ffn = _ffn(d_model, d_ff, dropout)
+        self.ln3 = nn.LayerNorm(d_model)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        enc: torch.Tensor,
+        self_mask: torch.Tensor | None = None,
+        kv_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        x = self.ln1(x + self.self_attn(x, x, x, self_mask))
+        x = self.ln2(x + self.cross_attn(x, enc, enc, kv_mask))
+        x = self.ln3(x + self.ffn(x))
+        return x
+
+
+class AIAYNEncoder(nn.Module):
+    """Post-norm centralized encoder; call-compatible with CentralizedEncoder.
+
+    Same inputs/outputs and V_sum masking semantics as the core encoder
+    (mat_score.CentralizedEncoder): ID encoding only for agent_id >= 0, value
+    sum over real, non-padded agents only.
+    """
+
+    def __init__(
+        self,
+        d_anchor: int,
+        d_model: int = 128,
+        n_heads: int = 4,
+        n_layers: int = 2,
+        d_ff: int | None = None,
+        dropout: float = 0.0,
+        max_agents: int = 128,
+        agent_dist_features: bool = False,
+        staleness_features: bool = False,
+    ):
+        super().__init__()
+        self.d_model = d_model
+        self.d_anchor = d_anchor
+        self.agent_dist_features = agent_dist_features
+        self.staleness_features = staleness_features
+        self.input_proj = nn.Linear(
+            _feat_width(d_anchor, agent_dist_features, staleness_features), d_model)
+        self.agent_id_enc = SinusoidalAgentIDEncoding(d_model, max_agents)
+
+        # Ablation switches, same semantics as the core encoder.
+        self.use_agent_id = True
+        self.zero_local_occ = False
+
+        self.layers = nn.ModuleList(
+            [PostNormEncoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)]
+        )
+        self.value_head = nn.Sequential(
+            nn.LayerNorm(d_model),
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Linear(d_model, 1),
+        )
+
+    def forward(
+        self,
+        agent_features: torch.Tensor,
+        agent_ids: torch.Tensor,
+        agent_mask: torch.Tensor | None = None,
+        agent_feat_history: torch.Tensor | None = None,  # noqa: ARG002 -- history unsupported
+        history_mask: torch.Tensor | None = None,        # noqa: ARG002
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        if self.zero_local_occ:
+            agent_features = agent_features.clone()
+            lo = self.d_anchor + 2
+            agent_features[..., lo:lo + 2] = 0.0
+        x = self.input_proj(agent_features)
+        if self.use_agent_id:
+            safe_ids = agent_ids.clamp(min=0)
+            id_emb = self.agent_id_enc(safe_ids)
+            is_real_agent = (agent_ids >= 0).unsqueeze(-1).float()
+            x = x + id_emb * is_real_agent
+
+        attn_mask = agent_mask.unsqueeze(1).unsqueeze(2) if agent_mask is not None else None
+        for layer in self.layers:
+            x = layer(x, attn_mask)
+        encoder_emb = x
+
+        v_per_agent = self.value_head(encoder_emb)
+        value_invalid = (agent_ids < 0).unsqueeze(-1)
+        if agent_mask is not None:
+            value_invalid = value_invalid | agent_mask.unsqueeze(-1)
+        v_per_agent = v_per_agent.masked_fill(value_invalid, 0.0)
+        v_sum = v_per_agent.sum(dim=1)
+
+        return encoder_emb, v_sum, v_per_agent
+
+
+class FixedSlotActionHead(nn.Module):
+    """Position-specific linear logits for a fixed action vocabulary.
+
+    This is the strictly matched control for the shared action scorer.  It
+    consumes the same contextualized candidate token ``x[:, k]`` as the
+    pointer head, but slot ``k`` has its own weight vector.  The replacement
+    therefore changes only the final scoring parameterization: it is tied to a
+    fixed number and ordering of action slots and is not permutation
+    equivariant.
+    """
+
+    def __init__(self, n_slots: int, d_model: int):
+        super().__init__()
+        if n_slots <= 0:
+            raise ValueError(f"n_slots must be positive, got {n_slots}")
+        self.n_slots = int(n_slots)
+        self.weight = nn.Parameter(torch.empty(self.n_slots, d_model))
+        self.bias = nn.Parameter(torch.empty(self.n_slots))
+        nn.init.kaiming_uniform_(self.weight, a=math.sqrt(5))
+        bound = 1 / math.sqrt(d_model)
+        nn.init.uniform_(self.bias, -bound, bound)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.size(-2) != self.n_slots:
+            raise RuntimeError(
+                f"fixed-slot head has K={self.n_slots}, but observation has "
+                f"K={x.size(-2)}; the checkpoint cannot represent this action width"
+            )
+        return ((x * self.weight).sum(dim=-1) + self.bias).unsqueeze(-1)
+
+
+class AIAYNDecoder(nn.Module):
+    """Post-norm interleaved decoder; call-compatible with DecentralizedDecoder.
+
+    n_layers x [self-attn over the candidate tokens -> cross-attn into the
+    encoder output -> FFN], then the action head + masked softmax. The head is
+    a single Linear (AIAYN output projection) by default; ``mlp_head=True``
+    uses the core two-layer scoring MLP instead.
+    """
+
+    def __init__(
+        self,
+        d_anchor: int,
+        d_model: int = 128,
+        n_heads: int = 4,
+        n_layers: int = 1,
+        d_ff: int | None = None,
+        dropout: float = 0.0,
+        max_agents: int = 128,
+        agent_dist_features: bool = False,
+        staleness_features: bool = False,
+        mlp_head: bool = False,
+        fixed_action_slots: int | None = None,
+    ):
+        super().__init__()
+        self.d_model = d_model
+        self.d_anchor = d_anchor
+        self.agent_dist_features = agent_dist_features
+        self.staleness_features = staleness_features
+        self.input_proj = nn.Linear(
+            _feat_width(d_anchor, agent_dist_features, staleness_features), d_model)
+        self.agent_id_enc = SinusoidalAgentIDEncoding(d_model, max_agents)
+
+        # Ablation switches, same semantics as the core decoder.
+        self.use_agent_id = True
+        self.zero_local_occ = False
+        self.mask_stay = False
+
+        self.layers = nn.ModuleList(
+            [PostNormDecoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)]
+        )
+        if mlp_head and fixed_action_slots is not None:
+            raise ValueError("mlp_head and fixed_action_slots are mutually exclusive")
+        self.fixed_action_slots = fixed_action_slots
+        if fixed_action_slots is not None:
+            self.action_head = FixedSlotActionHead(fixed_action_slots, d_model)
+        elif mlp_head:
+            self.action_head = nn.Sequential(
+                nn.LayerNorm(d_model),
+                nn.Linear(d_model, d_model // 2),
+                nn.GELU(),
+                nn.Linear(d_model // 2, 1),
+            )
+        else:
+            self.action_head = nn.Linear(d_model, 1)
+
+    def forward(
+        self,
+        neighbor_features: torch.Tensor,
+        neighbor_agent_ids: torch.Tensor,
+        encoder_emb: torch.Tensor,
+        neighbor_mask: torch.Tensor | None = None,
+        encoder_mask: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        if self.zero_local_occ:
+            neighbor_features = neighbor_features.clone()
+            lo = self.d_anchor + 2
+            neighbor_features[..., lo:lo + 2] = 0.0
+        x = self.input_proj(neighbor_features)
+
+        if self.use_agent_id:
+            safe_ids = neighbor_agent_ids.clamp(min=0)
+            id_emb = self.agent_id_enc(safe_ids)
+            is_agent_neighbor = (neighbor_agent_ids >= 0).unsqueeze(-1).float()
+            x = x + id_emb * is_agent_neighbor
+
+        sa_mask = neighbor_mask.unsqueeze(1).unsqueeze(2) if neighbor_mask is not None else None
+        ca_mask = encoder_mask.unsqueeze(1).unsqueeze(2) if encoder_mask is not None else None
+
+        for layer in self.layers:
+            x = layer(x, encoder_emb, self_mask=sa_mask, kv_mask=ca_mask)
+
+        action_logits = self.action_head(x).squeeze(-1)
+
+        if self.mask_stay:
+            action_logits = action_logits.clone()
+            action_logits[..., 0] = float("-inf")
+
+        if neighbor_mask is not None:
+            action_logits = action_logits.masked_fill(neighbor_mask, float("-inf"))
+            # Fully-masked-row guard, verbatim semantics of the core decoder
+            # (L10 fix): degenerate to a deterministic stay instead of NaN.
+            all_masked = neighbor_mask.all(dim=-1, keepdim=True)
+            stay_slot = torch.zeros_like(neighbor_mask)
+            stay_slot[..., 0] = True
+            action_logits = torch.where(
+                all_masked & stay_slot, torch.zeros_like(action_logits), action_logits
+            )
+
+        action_probs = F.softmax(action_logits, dim=-1)
+        return action_logits, action_probs
+
+
+class MATScoreAIAYN(MATScore):
+    """MATScore with the encoder/decoder swapped for the AIAYN post-norm pair.
+
+    act / evaluate / get_value / _forward_full are inherited unchanged; they
+    only touch ``self.encoder`` and ``self.decoder`` through the shared call
+    signatures, so the PPO trainer and the eval drivers see the usual model.
+
+    Args mirror MATScore where shared; the decoder depth collapses to ONE
+    ``n_decoder_layers`` knob (each layer = self-attn + cross-attn + FFN).
+    """
+
+    def __init__(
+        self,
+        d_anchor: int,
+        d_model: int = 128,
+        n_heads: int = 4,
+        n_encoder_layers: int = 2,
+        n_decoder_layers: int = 1,
+        d_ff: int | None = None,
+        dropout: float = 0.0,
+        max_agents: int = 128,
+        disable_agent_id: bool = False,
+        mask_stay: bool = False,
+        zero_local_occupancy: bool = False,
+        agent_dist_features: bool = False,
+        staleness_features: bool = False,
+        mlp_head: bool = False,
+        fixed_action_slots: int | None = None,
+    ):
+        # Parent builds the core pre-norm modules (placeholder depths) and all
+        # PPO plumbing; the two modules are replaced right below.
+        super().__init__(
+            d_anchor=d_anchor, d_model=d_model, n_heads=n_heads,
+            n_encoder_layers=n_encoder_layers,
+            n_decoder_self_attn_layers=1, n_decoder_cross_attn_layers=1,
+            d_ff=d_ff, dropout=dropout, max_agents=max_agents, history_window=0,
+            disable_agent_id=disable_agent_id, mask_stay=mask_stay,
+            zero_local_occupancy=zero_local_occupancy,
+            agent_dist_features=agent_dist_features,
+            staleness_features=staleness_features,
+        )
+        self.n_decoder_layers = n_decoder_layers
+        self.mlp_head = mlp_head
+        self.fixed_action_slots = fixed_action_slots
+        self.encoder = AIAYNEncoder(
+            d_anchor=d_anchor, d_model=d_model, n_heads=n_heads,
+            n_layers=n_encoder_layers, d_ff=d_ff, dropout=dropout,
+            max_agents=max_agents, agent_dist_features=agent_dist_features,
+            staleness_features=staleness_features,
+        )
+        self.decoder = AIAYNDecoder(
+            d_anchor=d_anchor, d_model=d_model, n_heads=n_heads,
+            n_layers=n_decoder_layers, d_ff=d_ff, dropout=dropout,
+            max_agents=max_agents, agent_dist_features=agent_dist_features,
+            staleness_features=staleness_features, mlp_head=mlp_head,
+            fixed_action_slots=fixed_action_slots,
+        )
+        # Parent applied the ablation switches to the discarded core modules;
+        # re-apply them to the swapped-in pair.
+        self.encoder.use_agent_id = not disable_agent_id
+        self.encoder.zero_local_occ = zero_local_occupancy
+        self.decoder.use_agent_id = not disable_agent_id
+        self.decoder.zero_local_occ = zero_local_occupancy
+        self.decoder.mask_stay = mask_stay
+
+
+def build_aiayn_from_config(cfg: dict, env, device) -> MATScoreAIAYN:
+    """Rebuild MATScoreAIAYN from a training config.json (eval-side loader)."""
+    model = MATScoreAIAYN(
+        d_anchor=env.d_anchor,
+        d_model=cfg["d_model"],
+        n_heads=cfg["n_heads"],
+        n_encoder_layers=cfg["n_encoder_layers"],
+        n_decoder_layers=cfg["n_decoder_layers"],
+        max_agents=cfg["n_pursuers"] + cfg["n_evaders"] + 16,
+        disable_agent_id=cfg.get("disable_agent_id", False),
+        mask_stay=cfg.get("mask_stay", False),
+        zero_local_occupancy=cfg.get("zero_local_occupancy", False),
+        agent_dist_features=cfg.get("agent_dist_features", True),
+        staleness_features=cfg.get("staleness_features", False),
+        mlp_head=cfg.get("mlp_head", False),
+        fixed_action_slots=cfg.get("fixed_action_slots"),
+    )
+    if cfg.get("dueling_critic", False):
+        model.enable_dueling_critic()
+    model = model.to(device)
+    return model
+
+
+def model_from_config(cfg: dict, d_anchor: int, max_agents: int | None = None):
+    """Build the actor from a train.py-style config snapshot (vars(args)).
+
+    Dispatch: ``cfg["decoder_layout"] == "interleaved"`` or ``cfg["variant"] ==
+    "encdec_aiayn"`` -> MATScoreAIAYN (the AIAYN layout, the default for
+    configs written after 2026-07-14); anything else, including every older
+    config that lacks both keys, -> the pre-norm two-stage MATScore,
+    byte-identical to before. Single-graph eval/visualization scripts load
+    checkpoints through this factory so both layouts resolve correctly.
+    """
+    if max_agents is None:
+        max_agents = cfg["n_pursuers"] + cfg["n_evaders"] + 16
+    common = dict(
+        d_anchor=d_anchor, d_model=cfg["d_model"], n_heads=cfg["n_heads"],
+        n_encoder_layers=cfg["n_encoder_layers"], max_agents=max_agents,
+        disable_agent_id=bool(cfg.get("disable_agent_id", False)),
+        mask_stay=bool(cfg.get("mask_stay", False)),
+        zero_local_occupancy=bool(cfg.get("zero_local_occupancy", False)),
+        agent_dist_features=bool(cfg.get("agent_dist_features", False)),
+        staleness_features=bool(cfg.get("staleness_features", False)),
+    )
+    if (cfg.get("decoder_layout") == "interleaved"
+            or cfg.get("variant") == "encdec_aiayn"):
+        model = MATScoreAIAYN(
+            n_decoder_layers=int(cfg.get("n_decoder_layers", 1)),
+            mlp_head=bool(cfg.get("mlp_head", False)),
+            fixed_action_slots=cfg.get("fixed_action_slots"),
+            **common,
+        )
+    else:
+        model = MATScore(
+            n_decoder_self_attn_layers=int(cfg.get("n_decoder_sa_layers", 1)),
+            n_decoder_cross_attn_layers=int(cfg.get("n_decoder_ca_layers", 1)),
+            history_window=int(cfg.get("history_window", 0) or 0),
+            history_query_mode=cfg.get("history_query_mode", "full"),
+            **common,
+        )
+    if cfg.get("dueling_critic", False):
+        model.enable_dueling_critic()
+    return model
+
 
 
 # =============================================================================

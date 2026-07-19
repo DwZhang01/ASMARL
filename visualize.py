@@ -40,7 +40,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from mat_score import MATScore
+from mat_score import MATScore, model_from_config
 from graph_builder import build_graph  # single source of truth, same as train/eval
 from graph_pe_env import VecGraphPursuitEvasionEnv, connect_leaves
 
@@ -357,7 +357,9 @@ def main():
                         "landmark_strategy", "remove_leaves", "capture_distance",
                         "obs_radius", "obs_radius_sources", "max_obs_nodes",
                         "d_model", "n_heads",
-                        "n_encoder_layers", "n_decoder_sa_layers", "n_decoder_ca_layers"]:
+                        "n_encoder_layers", "decoder_layout", "n_decoder_layers",
+                        "mlp_head", "n_decoder_sa_layers", "n_decoder_ca_layers",
+                        "dueling_critic"]:
                 if key in saved_cfg:
                     cfg[key] = saved_cfg[key]
             # max_steps and evader_strategy explicitly NOT overridden so the
@@ -430,15 +432,7 @@ def main():
     # --- Build & load model ---
     model = None
     if not args.random_policy:
-        model = MATScore(
-            d_anchor=env.d_anchor,
-            d_model=cfg["d_model"],
-            n_heads=cfg["n_heads"],
-            n_encoder_layers=cfg["n_encoder_layers"],
-            n_decoder_self_attn_layers=cfg.get("n_decoder_sa_layers", 1),
-            n_decoder_cross_attn_layers=cfg.get("n_decoder_ca_layers", 1),
-            max_agents=cfg["n_pursuers"] + cfg["n_evaders"] + 16,
-        ).to(device)
+        model = model_from_config(cfg, d_anchor=env.d_anchor).to(device)
 
         ckpt_path = args.ckpt
         if ckpt_path is None and args.ckpt_dir:

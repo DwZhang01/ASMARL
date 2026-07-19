@@ -33,7 +33,7 @@ import random
 import torch
 
 from graph_pe_env import VecGraphPursuitEvasionEnv, create_random_graph
-from mat_score import MATScore
+from mat_score import MATScore, MATScoreAIAYN, model_from_config
 from ppo_trainer import PPOConfig, PPOTrainer, RolloutBuffer
 
 
@@ -367,6 +367,123 @@ def test_d_truncation_bootstrap_per_agent():
 
 
 # =============================================================================
+# [dueling-api] centering, own-action masking, and gradient isolation
+# =============================================================================
+
+def test_dueling_api_and_invariants():
+    torch.manual_seed(41)
+    B, n_p, n_e, d_anchor, max_actions = 2, 3, 2, 6, 5
+    n_agents = n_p + n_e
+    obs = {
+        "agent_features": torch.randn(B, n_agents, d_anchor + 4),
+        "agent_ids": torch.arange(n_agents).unsqueeze(0).expand(B, -1),
+        "neighbor_features": torch.randn(B * n_p, max_actions, d_anchor + 4),
+        "neighbor_agent_ids": torch.full(
+            (B * n_p, max_actions), -1, dtype=torch.long
+        ),
+        "neighbor_mask": torch.zeros(B * n_p, max_actions, dtype=torch.bool),
+        "n_pursuers": n_p,
+        "agent_mask": None,
+    }
+    actions = torch.tensor([0, 1, 2, 3, 4, 0])
+
+    for model in (
+        MATScore(d_anchor=d_anchor, d_model=32, n_heads=2,
+                 n_encoder_layers=1, max_agents=12),
+        MATScoreAIAYN(d_anchor=d_anchor, d_model=32, n_heads=2,
+                      n_encoder_layers=1, max_agents=12),
+    ):
+        head = model.enable_dueling_critic()
+
+        # Zero-initialized final layer: the first rollout is exactly the old
+        # per-agent GAE path, Q_i(s,.) == V_i(s), A_cf == 0.
+        _, _, values0, q0, cf0 = model.evaluate_dueling(**obs, actions=actions)
+        assert torch.equal(cf0, torch.zeros_like(cf0))
+        assert torch.equal(q0, values0.reshape(-1, 1).expand_as(q0))
+
+        # Make the head non-constant, then verify exact dueling centering under
+        # the actor policy (padded actions would have probability zero).
+        with torch.no_grad():
+            torch.nn.init.normal_(head.advantage_head[-1].weight, std=0.05)
+        _, _, probs = model(**obs)
+        _, _, _, q1, cf1 = model.evaluate_dueling(**obs, actions=actions)
+        centered_mean = (probs * cf1).sum(dim=-1)
+        assert torch.allclose(centered_mean, torch.zeros_like(centered_mean), atol=1e-6)
+
+        # Change queried pursuer 0's own sampled action. Row 0 must be invariant
+        # because its own action token is masked; other queried pursuers are
+        # allowed to change because agent 0 belongs to their u_-i context.
+        changed = actions.clone()
+        changed[0] = 1
+        _, _, _, q2, cf2 = model.evaluate_dueling(**obs, actions=changed)
+        assert torch.allclose(cf1[0], cf2[0], atol=1e-6)
+        assert torch.allclose(q1[0], q2[0], atol=1e-6)
+
+        # Q regression must not backpropagate into the original actor/value
+        # backbone. It should train only the newly attached critic head.
+        model.zero_grad(set_to_none=True)
+        _, _, _, qall, _ = model.evaluate_dueling(**obs, actions=actions)
+        chosen_q = qall.gather(-1, actions.unsqueeze(-1)).squeeze(-1)
+        chosen_q.pow(2).mean().backward()
+        assert any(p.grad is not None for p in head.parameters())
+        core_grads = [
+            p.grad for name, p in model.named_parameters()
+            if not name.startswith("dueling_critic_head.")
+        ]
+        assert all(g is None for g in core_grads), "dueling Q loss leaked into actor/value core"
+
+    # A config-driven evaluation model must recreate the auxiliary head so a
+    # dueling-training checkpoint loads strictly (the head is unused at deploy).
+    cfg = {
+        "decoder_layout": "interleaved", "dueling_critic": True,
+        "d_model": 32, "n_heads": 2, "n_encoder_layers": 1,
+        "n_decoder_layers": 1, "n_pursuers": n_p, "n_evaders": n_e,
+    }
+    rebuilt = model_from_config(cfg, d_anchor=d_anchor, max_agents=12)
+    rebuilt.load_state_dict(model.state_dict())
+    assert rebuilt.dueling_critic_head is not None
+
+    print("[PASS] [dueling-api] zero-init parity, policy centering, own-action "
+          "masking, Q-gradient isolation, and strict checkpoint rebuild "
+          "(pre-norm + AIAYN)")
+
+
+# =============================================================================
+# [dueling-integration] per-agent GAE + fixed counterfactual residual
+# =============================================================================
+
+def test_dueling_integration():
+    torch.manual_seed(57)
+    random.seed(57)
+    env = _make_env(seed=31)
+    model = MATScoreAIAYN(
+        d_anchor=env.d_anchor, d_model=32, n_heads=2,
+        n_encoder_layers=1, max_agents=16,
+    )
+    cfg = PPOConfig(
+        rollout_length=8, n_envs=4, n_epochs=1, minibatch_size=16,
+        total_timesteps=8 * 4 * 3,
+        per_agent_advantage=True,
+        dueling_critic=True,
+        dueling_advantage_coef=1.0,
+        dueling_q_coef=1.0,
+    )
+    trainer = PPOTrainer(model=model, env=env, config=cfg)
+    history = trainer.train()
+
+    # Zero init makes iteration 0 identical to old GAE. The first Q update then
+    # learns a non-zero residual, which must appear in a later rollout.
+    assert history["dueling_advantage_std"][0] == 0.0
+    assert any(x > 0.0 for x in history["dueling_advantage_std"][1:])
+    assert all(math.isfinite(x) and x >= 0.0 for x in history["dueling_q_loss"])
+    assert all(math.isfinite(x) for x in history["policy_loss"])
+    assert model.dueling_critic_head is not None
+    print(f"[PASS] [dueling-integration] 3 AIAYN PPO iterations; "
+          f"q_loss={history['dueling_q_loss'][-1]:.4f}, "
+          f"cf_std={history['dueling_advantage_std'][-1]:.6f}")
+
+
+# =============================================================================
 # [integration] graph env + per_agent_advantage=True, 5 PPO iterations
 # =============================================================================
 
@@ -410,6 +527,8 @@ if __name__ == "__main__":
     test_b_advantage_action_alignment()
     test_c_masked_losses()
     test_d_truncation_bootstrap_per_agent()
+    test_dueling_api_and_invariants()
+    test_dueling_integration()
     test_integration_graph_env()
     print("=" * 74)
     print("ALL PER-AGENT-ADVANTAGE TESTS PASSED")

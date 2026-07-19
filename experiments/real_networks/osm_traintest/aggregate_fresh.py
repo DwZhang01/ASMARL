@@ -89,6 +89,7 @@ def table3():
     comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
     core = [("AS-MAT (parallel)", "t3_asmat_s{sd}_small.json", SEEDS),
             ("AS-MAT (sequential)", "t3_mat_s{sd}_small.json", SEEDS),
+            ("AS-MAT (joint, anchor)", "t3_jointabs_s{sd}_small.json", SEEDS),
             ("Masked MAPPO", "t3_mappo_s{sd}_small.json", SEEDS),
             ("AS-GNN (absolute)", "t3_gnnabs_s{sd}_small.json", SEEDS)]
     abls = [("w/o cross-attention", "t3_noca_s{sd}_small.json", SEEDS3),
@@ -191,8 +192,11 @@ def latex_t2():
     """tab:osm-large-transfer body: 3 headline models x 3 scales x 4 comps."""
     print("% ---- fresh main results (tab:osm-large-transfer) auto-emitted by aggregate_fresh --table t2 --latex ----")
     comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
+    # enc-dec row = the AIAYN (post-norm, interleaved) layout since 2026-07-14
+    # (extensions/encdec_aiayn, ckpts osm_aiayn_rel_s*); the previous two-stage
+    # layout's ft_encdec_s* files stay in this dir as the design-space record.
     rows = [("AS-GNN (relative)", "ft_gnn_s{{sd}}_{sc}.json"),
-            ("AS-MAT (enc-dec, relative)", "ft_encdec_s{{sd}}_{sc}.json"),
+            ("AS-MAT (enc-dec, relative)", "ft_encdec_aiayn_s{{sd}}_{sc}.json"),
             ("AS-MAT (joint, relative)", "ft_joint_s{{sd}}_{sc}.json")]
     labels = {"small": "\\emph{Small Graphs (test cities)}",
               "medium": "\\emph{Medium Graphs (zero-shot)}",
@@ -209,9 +213,16 @@ def latex_t2():
             data.append(cells)
         bold, ul = _rank_marks(data, len(rows), 12)
         _emit_block([r[0] for r in rows], data, bold, ul)
-        base = os.path.join(OUT, f"ft_base_{scale}.json")
-        for s in ("Hungarian", "Greedy"):
-            nm = "Greedy-SPD" if s == "Greedy" else s
+        # Non-learning rows from the unified paired family (ft_puct_*: the
+        # puct_baseline driver's fast-planner run; its Hungarian/Greedy share
+        # spawn realizations with the citypair paired-statistics records,
+        # replacing the earlier ft_base_* realization).
+        base = os.path.join(OUT, f"ft_puct_{scale}.json")
+        for s in ("PUCT-H", "Hungarian", "Greedy"):
+            if s == "PUCT-H":
+                nm = "PUCT-H ($512$ sims/move)"
+            else:
+                nm = "Greedy-SPD" if s == "Greedy" else s
             print(f"        {nm}\n            & "
                   + " & ".join(_baseline_cells(base, comps, s)) + " \\\\")
         if scale != "large":
@@ -239,16 +250,36 @@ def _texrow_baseline_abl(label, path, strat):
 def latex_t3():
     print("% ---- fresh component study (tab:osm-ablation) auto-emitted by aggregate_fresh --table t3 --latex ----")
     comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
-    core = [("AS-MAT (enc-dec, sequential)", "t3_mat_s{sd}_small.json"),
-            ("AS-MAT (enc-dec, parallel)", "t3_asmat_s{sd}_small.json"),
-            ("AS-GNN", "t3_gnnabs_s{sd}_small.json"),
-            ("Masked MAPPO (slot MLP)", "t3_mappo_s{sd}_small.json")]
+    # Row order and names mirror tab:osm-large-transfer (Table 2) so the two
+    # tables read method-for-method: AS-GNN / AS-MAT (enc-dec) / AS-MAT (joint),
+    # then the Table-4-only Masked MAPPO necessity baseline. The enc-dec
+    # sequential decode-order variant has no Table-2 counterpart; its row
+    # ("AS-MAT (enc-dec, sequential)", "t3_mat_s{sd}_small.json") moved to the
+    # supplement's sequential-decoder block.
+    # enc-dec instance row = AIAYN layout (t3_asmat_aiayn_* = copies of
+    # extensions/encdec_aiayn ft_aiayn_abs_*); the architectural-ablation block
+    # below stays anchored to the previous two-stage layout and therefore gets
+    # its own explicit base row (t3_asmat_s*, the pre-replacement numbers).
+    # 2026-07-16 (user): the AS-MAT (enc-dec) anchor instance is the MINIMAL
+    # absolute config (no agent-ID, r=0 = absmin, 5 seeds, Cap 97.3), the
+    # strongest absolute-feature configuration per the component study; the
+    # naive uniform recipe (agent-ID + r=1, t3_asmat_aiayn, 59.1) is demoted to
+    # the "+ agent-ID and obs. radius" variant in the ablation block below.
+    # 2026-07-17 (user): the joint anchor instance is likewise its natural
+    # no-ID config (t3_jointabs_noid, seeds {0,1,3} until s42/s99 land, then
+    # switch JOINT_NOID_SEEDS to SEEDS); the with-ID recipe (t3_jointabs)
+    # is demoted to the "+ agent-ID enc. (joint)" variant row below.
+    JOINT_NOID_SEEDS = SEEDS  # s42/s99 landed 2026-07-17; full five seeds
+    core = [("AS-GNN", "t3_gnnabs_s{sd}_small.json", SEEDS),
+            ("AS-MAT (enc-dec)", "t3_absmin_s{sd}_small.json", SEEDS),
+            ("AS-MAT (joint)", "t3_jointabs_noid_s{sd}_small.json", JOINT_NOID_SEEDS),
+            ("Masked MAPPO (slot MLP)", "t3_mappo_s{sd}_small.json", SEEDS)]
     print("\\multicolumn{13}{@{}l}{\\emph{Anchor-feature backbone}}\\\\")
     data = []
-    for _, pat in core:
+    for _, pat, sds in core:
         cells = []
         for comp in comps:
-            ms, _ = _agg(pat, comp, SEEDS)
+            ms, _ = _agg(pat, comp, sds)
             assert ms is not None, f"missing data for {pat} {comp}"
             cells.extend(ms)
         data.append(cells)
@@ -259,13 +290,18 @@ def latex_t3():
     for s in ("Hungarian", "Greedy", "Random"):
         _texrow_baseline_abl(s if s != "Greedy" else "Greedy-SPD", base, s)
     print("\\midrule")
-    print("\\multicolumn{13}{@{}l}{\\emph{Architectural ablations: AS-MAT (enc-dec, parallel); the sequential-decoder ablations mirror these (supplement)}}\\\\")
-    for lbl, pat in (("\\quad w/o cross-attention", "t3_noca_s{sd}_small.json"),
-                     ("\\quad w/o agent-ID enc.\\", "t3_noid_s{sd}_small.json"),
-                     ("\\quad w/o stay action", "t3_nostay_s{sd}_small.json"),
-                     ("\\quad w/o local occupancy", "t3_noocc_s{sd}_small.json"),
-                     ("\\quad w/o observation radius", "t3_nor_s{sd}_small.json")):
-        _texrow_ablation(lbl, pat, SEEDS3)
+    print("\\multicolumn{13}{@{}l}{\\emph{Component variants of the AS-MAT (enc-dec) instance above}}\\\\")
+    # 2026-07-16: the instance IS the minimal absolute config (no agent-ID,
+    # r=0). The first three rows RESTORE the two optional components (each on
+    # the AIAYN base, 3 seeds; the third is the naive uniform recipe at 5
+    # seeds); the last REMOVES the one essential component (local occupancy),
+    # measured from the full recipe but empirically floors from any config.
+    # Cross-attention / stay-action variants live in the supplement seq block.
+    _texrow_ablation("\\quad $+$ agent-ID enc.\\", "t3_nor_aiayn_s{sd}_small.json", SEEDS3)
+    _texrow_ablation("\\quad $+$ observation radius", "t3_noid_aiayn_s{sd}_small.json", SEEDS3)
+    _texrow_ablation("\\quad $+$ agent-ID and obs.\\ radius", "t3_asmat_aiayn_s{sd}_small.json", SEEDS)
+    _texrow_ablation("\\quad $+$ agent-ID enc.\\ (joint)", "t3_jointabs_s{sd}_small.json", SEEDS)
+    _texrow_ablation("\\quad w/o local occupancy", "t3_noocc_aiayn_s{sd}_small.json", SEEDS3)
 
 
 def latex_t4():
@@ -298,10 +334,18 @@ def latex_t4():
 def latex_t7():
     print("% ---- fresh extreme team-size (tab:bigteam) auto-emitted by aggregate_fresh --table t7 --latex ----")
     comps = ["gen_10v10", "gen_20v20", "gen_50v50"]
-    rows = [("AS-GNN (native)", "t7_gnn_s{sd}.json"),
-            ("AS-MAT (joint), group decode", "t7_jointgrp_s{sd}.json"),
-            ("\\quad AS-MAT (joint), folded", "t7_jointfold_s{sd}.json"),
-            ("\\quad AS-MAT (enc-dec, AR), folded", "t7_encdecfold_s{sd}.json")]
+    # 2026-07-18 (user decision): one row per instance under its adopted
+    # deployment protocol, plain method names (the caption carries the
+    # protocol note); the joint-folded protocol-comparison row is dropped
+    # (t7_jointfold_s*.json stay on disk as the design-space record).
+    # enc-dec row = NATIVE deployment (the noid model carries no agent-ID to
+    # freeze, and its actor attends over action slots only, so no folding or
+    # group protocol is needed); joint keeps group decoding (whole-sequence
+    # attention still shifts with team size even without IDs).
+    rows = [("AS-GNN", "t7_gnn_s{sd}.json"),
+            ("AS-MAT (joint), grouped", "t7_jointgrp_s{sd}.json"),
+            ("AS-MAT (joint), native", "t7_jointnative_s{sd}.json"),
+            ("AS-MAT (enc-dec)", "t7_aiaynnative_s{sd}.json")]
     data = []
     for _, pat in rows:
         cells = []

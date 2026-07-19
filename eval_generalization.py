@@ -38,7 +38,7 @@ import torch
 
 from graph_builder import build_graph, SEEDED_TYPES
 from graph_pe_env import VecGraphPursuitEvasionEnv
-from mat_score import MATScore
+from mat_score import MATScore, model_from_config
 from compare_strategies import (
     all_pairs_bfs,
     apply_leaf_removal,
@@ -134,15 +134,8 @@ def main():
 
     # Build the model ONCE (training-time max_agents to match the saved table).
     train_max_agents = cfg["n_pursuers"] + cfg["n_evaders"] + 16
-    model = MATScore(
-        d_anchor=n_landmarks,
-        d_model=cfg["d_model"],
-        n_heads=cfg["n_heads"],
-        n_encoder_layers=cfg["n_encoder_layers"],
-        n_decoder_self_attn_layers=cfg["n_decoder_sa_layers"],
-        n_decoder_cross_attn_layers=cfg["n_decoder_ca_layers"],
-        max_agents=train_max_agents,
-    ).to(device)
+    model = model_from_config(cfg, d_anchor=n_landmarks,
+                              max_agents=train_max_agents).to(device)
     state = torch.load(ckpt_path, map_location=device, weights_only=False)
     model.load_state_dict(state["model_state_dict"])
     model.eval()
