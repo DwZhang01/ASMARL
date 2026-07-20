@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <img src="assets/gallery/large/guangzhou_3v5_seed0_cap5.gif" width="62%" alt="AS-MAT pursuit on the Large Guangzhou road network">
+  <img src="assets/hero_saopaulo_asmat.gif" width="62%" alt="AS-MAT pursuit on the Sao Paulo road network">
 </p>
 <p align="center"><em>
-AS-MAT (enc-dec) controlling 3 pursuers against 5 fleeing evaders on a Large Guangzhou road
-network (7,525 vertices). The policy was trained only on Small district graphs and is deployed
-at this larger scale without retraining.
+AS-MAT (enc-dec) controlling 3 pursuers against 5 fleeing evaders on the S&atilde;o Paulo road
+network (5,430 vertices). A policy trained on Small district graphs is deployed at this larger
+scale without retraining.
 </em></p>
 
 ## Overview
@@ -81,43 +81,42 @@ Every animation below uses the same adopted seed-0 **AS-MAT (enc-dec)** checkpoi
 (`osm_aiayn_rel_noid_s0`): anchor-free candidate scoring, relative agent-distance features,
 `obs_radius=0`, and no agent-ID encoding. It was trained on the Small OSM training pool only;
 Medium and Large graphs, changed team compositions, and larger teams are all zero-shot deployments
-without retraining.
+without retraining. Every GIF renders every environment timestep at 20 FPS, with no temporal
+subsampling.
 
-### The same cities at three graph scales
+### Controlled scale transfer on held-out cities
 
-The four city columns are held fixed so that the change in road-network scale is visible directly.
-All clips use the paper's 3-pursuer / 5-evader setting.
+Each tier uses a larger center-aligned crop of the same fresh final-test city. Holding city identity
+fixed makes the effect of graph scale visible directly; these cities occur in neither the training
+nor validation roster, and the tiers are reported separately rather than treated as independent
+city identities. All clips use the paper's 3-pursuer / 5-evader setting.
 
-<table>
-  <tr>
-    <th>Scale</th>
-    <th>Adelaide</th>
-    <th>Guangzhou</th>
-    <th>Rio de Janeiro</th>
-    <th>Rotterdam</th>
-  </tr>
-  <tr>
-    <td align="center"><strong>Small</strong></td>
-    <td><img src="assets/gallery/small/adelaide_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Small Adelaide, 567 vertices"></td>
-    <td><img src="assets/gallery/small/guangzhou_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Small Guangzhou, 298 vertices"></td>
-    <td><img src="assets/gallery/small/rio_de_janeiro_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Small Rio de Janeiro, 309 vertices"></td>
-    <td><img src="assets/gallery/small/rotterdam_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Small Rotterdam, 320 vertices"></td>
-  </tr>
-  <tr>
-    <td align="center"><strong>Medium</strong></td>
-    <td><img src="assets/gallery/medium/adelaide_3v5_seed1_cap5.gif" width="100%" alt="AS-MAT 3v5 on Medium Adelaide, 2231 vertices"></td>
-    <td><img src="assets/gallery/medium/guangzhou_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Medium Guangzhou, 1503 vertices"></td>
-    <td><img src="assets/gallery/medium/rio_de_janeiro_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Medium Rio de Janeiro, 1444 vertices"></td>
-    <td><img src="assets/gallery/medium/rotterdam_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Medium Rotterdam, 2497 vertices"></td>
-  </tr>
-  <tr>
-    <td align="center"><strong>Large</strong></td>
-    <td><img src="assets/gallery/large/adelaide_3v5_seed15_cap5.gif" width="100%" alt="AS-MAT 3v5 on Large Adelaide, 8006 vertices"></td>
-    <td><img src="assets/gallery/large/guangzhou_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Large Guangzhou, 7525 vertices"></td>
-    <td><img src="assets/gallery/large/rio_de_janeiro_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Large Rio de Janeiro, 5384 vertices"></td>
-    <td><img src="assets/gallery/large/rotterdam_3v5_seed2_cap5.gif" width="100%" alt="AS-MAT 3v5 on Large Rotterdam, 7691 vertices"></td>
-  </tr>
-</table>
+**Small — 298–567 vertices:** Adelaide · Guangzhou · Rio de Janeiro · Rotterdam
+
+<p align="center">
+  <img src="assets/gallery/small/adelaide_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Adelaide, 567 vertices">
+  <img src="assets/gallery/small/guangzhou_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Guangzhou, 298 vertices">
+  <img src="assets/gallery/small/rio_de_janeiro_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Rio de Janeiro, 309 vertices">
+  <img src="assets/gallery/small/rotterdam_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Rotterdam, 320 vertices">
+</p>
+
+**Medium — 1,444–2,497 vertices:** Adelaide · Guangzhou · Rio de Janeiro · Rotterdam
+
+<p align="center">
+  <img src="assets/gallery/medium/adelaide_3v5_seed1_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Adelaide, 2231 vertices">
+  <img src="assets/gallery/medium/guangzhou_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Guangzhou, 1503 vertices">
+  <img src="assets/gallery/medium/rio_de_janeiro_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Rio de Janeiro, 1444 vertices">
+  <img src="assets/gallery/medium/rotterdam_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Rotterdam, 2497 vertices">
+</p>
+
+**Large — 5,384–8,006 vertices:** Adelaide · Guangzhou · Rio de Janeiro · Rotterdam
+
+<p align="center">
+  <img src="assets/gallery/large/adelaide_3v5_seed15_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Adelaide, 8006 vertices">
+  <img src="assets/gallery/large/guangzhou_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Guangzhou, 7525 vertices">
+  <img src="assets/gallery/large/rio_de_janeiro_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Rio de Janeiro, 5384 vertices">
+  <img src="assets/gallery/large/rotterdam_3v5_seed2_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Rotterdam, 7691 vertices">
+</p>
 
 ### One policy, changed team composition
 

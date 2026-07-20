@@ -13,6 +13,8 @@ README figures it scans a deterministic list of episode seeds, prefers a
 full-clear trajectory, and records the selected seed in both the filename and
 stdout. This is a visualization-only selection protocol, not an evaluation
 protocol; paper metrics continue to use the matched-start evaluation drivers.
+Every environment timestep is rendered so the resulting GIFs do not skip
+trajectory frames.
 
 Examples
 --------
@@ -241,9 +243,13 @@ def draw_frame(ax, segs, xy, P, E, C, t: int, city: str):
     n_nodes = len(xy)
     n_agents = P.shape[1] + E.shape[1]
     edge_lw = 0.58 if n_nodes < 1000 else (0.34 if n_nodes < 3500 else 0.20)
-    marker = max(10.0, min(88.0, 88.0 * math.sqrt(8.0 / n_agents)))
-    trail_lw = max(0.45, min(1.7, 1.7 * math.sqrt(8.0 / n_agents)))
-    trail = 22 if n_agents <= 20 else 12
+    # Match the compact visual scale of the earlier São Paulo renderer:
+    # 3v5 uses s=40 for pursuers and s=34 for evaders, then larger teams scale
+    # down smoothly to avoid covering dense street geometry.
+    p_marker = max(7.0, min(40.0, 40.0 * math.sqrt(8.0 / n_agents)))
+    e_marker = p_marker * 0.85
+    trail_lw = max(0.35, min(1.2, 1.2 * math.sqrt(8.0 / n_agents)))
+    trail = 10 if n_agents <= 20 else 8
 
     ax.add_collection(LineCollection(segs, colors="0.84", linewidths=edge_lw))
     ax.set_aspect("equal")
@@ -256,13 +262,13 @@ def draw_frame(ax, segs, xy, P, E, C, t: int, city: str):
         if len(pts) > 1:
             ax.plot(pts[:, 0], pts[:, 1], color=P_COLOR, alpha=0.34,
                     lw=trail_lw)
-        ax.scatter(*pts[-1], s=marker, c=P_COLOR, zorder=5,
-                   edgecolors="white", linewidths=0.45)
+        ax.scatter(*pts[-1], s=p_marker, c=P_COLOR, zorder=5,
+                   edgecolors="white", linewidths=0.5)
 
     for j in range(E.shape[1]):
         pos = xy[E[t, j]]
         if C[t, j]:
-            ax.scatter(*pos, s=marker * 0.75, c="0.48", marker="x",
+            ax.scatter(*pos, s=p_marker * 0.65, c="0.48", marker="x",
                        zorder=4, linewidths=max(0.8, trail_lw))
         else:
             pts = np.asarray([
@@ -271,8 +277,8 @@ def draw_frame(ax, segs, xy, P, E, C, t: int, city: str):
             if len(pts) > 1:
                 ax.plot(pts[:, 0], pts[:, 1], color=E_COLOR, alpha=0.30,
                         lw=max(0.4, trail_lw * 0.85))
-            ax.scatter(*pos, s=marker, c=E_COLOR, zorder=5,
-                       edgecolors="white", linewidths=0.45)
+            ax.scatter(*pos, s=e_marker, c=E_COLOR, zorder=5,
+                       edgecolors="white", linewidths=0.5)
 
     label = city.replace("_", " ").title()
     ax.set_title(
@@ -290,10 +296,9 @@ def render(city: str, adj, xy, model, cfg, n_p: int, n_e: int,
     cap = int(C[length].sum())
 
     segs = [(xy[u], xy[v]) for u in adj for v in adj[u] if u < v]
-    step = max(1, math.ceil((length + 1) / args.max_frames))
-    ts = list(range(0, length + 1, step))
-    if ts[-1] != length:
-        ts.append(length)
+    # One rendered frame per environment step. Do not temporally subsample:
+    # README animations should show the actual motion rather than jump ahead.
+    ts = range(length + 1)
     frames = []
     for t in ts:
         fig, ax = plt.subplots(figsize=(7.2, 7.2))
@@ -350,8 +355,7 @@ def main():
     p.add_argument(
         "--probe_seeds", default="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15")
     p.add_argument("--max_steps", type=int, default=500)
-    p.add_argument("--max_frames", type=int, default=96)
-    p.add_argument("--fps", type=int, default=7)
+    p.add_argument("--fps", type=int, default=20)
     p.add_argument("--device", default="cuda")
     p.add_argument("--out_dir", required=True)
     args = p.parse_args()
