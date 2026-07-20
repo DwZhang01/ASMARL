@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero_saopaulo_asmat.gif" width="62%" alt="AS-MAT pursuit on the Sao Paulo road network">
+  <img src="assets/gallery/bigteam/sao_paulo_50v50_asgnn_s3.gif" width="62%" alt="AS-GNN 50v50 pursuit on the Sao Paulo road network">
 </p>
 <p align="center"><em>
-AS-MAT (enc-dec) controlling 3 pursuers against 5 fleeing evaders on the S&atilde;o Paulo road
-network (5,430 vertices). A policy trained on Small district graphs is deployed at this larger
-scale without retraining.
+AS-GNN controlling 50 pursuers against 50 fleeing evaders on the S&atilde;o Paulo road network
+(5,430 vertices). The 3v5-trained policy deploys natively at this team and graph scale without
+grouping or retraining.
 </em></p>
 
 ## Overview
@@ -77,12 +77,12 @@ compute–amortization trade-off remains visible.
 
 ## Visual generalization
 
-Every animation below uses the same adopted seed-0 **AS-MAT (enc-dec)** checkpoint
-(`osm_aiayn_rel_noid_s0`): anchor-free candidate scoring, relative agent-distance features,
-`obs_radius=0`, and no agent-ID encoding. It was trained on the Small OSM training pool only;
-Medium and Large graphs, changed team compositions, and larger teams are all zero-shot deployments
-without retraining. Every GIF renders every environment timestep at 20 FPS, with no temporal
-subsampling.
+The scale and composition animations below use the same adopted seed-0 **AS-MAT (enc-dec)**
+checkpoint (`osm_aiayn_rel_noid_s0`): anchor-free candidate scoring, relative agent-distance
+features, `obs_radius=0`, and no agent-ID encoding. The extreme-team panel uses **AS-GNN**, whose
+degree-bounded graph aggregation is natively team-size invariant. Both policies were trained on
+the Small OSM pool at 3v5; every GIF renders every environment timestep at 20 FPS, with no
+temporal subsampling.
 
 ### Controlled scale transfer on held-out cities
 
@@ -136,17 +136,18 @@ The same weights are used for all four compositions on the unseen Small Valencia
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="assets/gallery/bigteam/miami_10v10_seed0_cap10.gif" width="100%" alt="AS-MAT 10v10 on Large Miami"><br><strong>Miami · 10v10</strong><br>7,069 vertices</td>
-    <td align="center" width="33%"><img src="assets/gallery/bigteam/kolkata_20v20_seed14_cap20.gif" width="100%" alt="AS-MAT 20v20 on Large Kolkata"><br><strong>Kolkata · 20v20</strong><br>6,341 vertices</td>
-    <td align="center" width="33%"><img src="assets/gallery/bigteam/shenzhen_50v50_seed12_cap50.gif" width="100%" alt="AS-MAT 50v50 on Large Shenzhen"><br><strong>Shenzhen · 50v50</strong><br>5,823 vertices</td>
+    <td align="center" width="33%"><img src="assets/gallery/bigteam/amsterdam_10v10_asgnn_s3.gif" width="100%" alt="AS-GNN 10v10 on Medium Amsterdam"><br><strong>Amsterdam · 10v10</strong><br>1,967 vertices</td>
+    <td align="center" width="33%"><img src="assets/gallery/bigteam/barcelona_20v20_asgnn_s3.gif" width="100%" alt="AS-GNN 20v20 on Medium Barcelona"><br><strong>Barcelona · 20v20</strong><br>2,073 vertices</td>
+    <td align="center" width="33%"><img src="assets/gallery/bigteam/sao_paulo_50v50_asgnn_s3.gif" width="100%" alt="AS-GNN 50v50 on Large Sao Paulo"><br><strong>S&atilde;o Paulo · 50v50</strong><br>5,430 vertices</td>
   </tr>
 </table>
 
-These Large final-test deployments use native variable-size action scoring—no team folding or
-grouped inference. Gallery episodes are selected from deterministic seeds for clear qualitative
-playback only; the quantitative table above is computed from the full matched-start evaluation
-protocol. Recreate or extend the gallery with
-[`render_encdec_gallery.py`](experiments/real_networks/render_encdec_gallery.py).
+AS-GNN is the strongest adopted instance in the five-seed Large final-test extreme-team study:
+97.6%, 96.9%, and 97.9% all-capture at 10v10, 20v20, and 50v50, respectively. It deploys natively
+without team folding or grouped inference. Gallery episodes are qualitative examples only; paper
+metrics use the full matched-start protocol. Recreate the AS-MAT scale/composition gallery with
+[`render_encdec_gallery.py`](experiments/real_networks/render_encdec_gallery.py) and the AS-GNN
+team-size gallery with [`render_gnn_gifs.py`](experiments/real_networks/render_gnn_gifs.py).
 
 ## How action scoring works
 

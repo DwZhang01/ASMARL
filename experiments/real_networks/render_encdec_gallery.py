@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import sys
 from pathlib import Path
@@ -239,19 +238,14 @@ def fig_to_image(fig) -> Image.Image:
 
 
 def draw_frame(ax, segs, xy, P, E, C, t: int, city: str):
-    """Adaptive rendering that remains legible from 3v1 through 50v50."""
+    """Render with the established São Paulo 50v50 gallery style."""
     n_nodes = len(xy)
-    n_agents = P.shape[1] + E.shape[1]
-    edge_lw = 0.58 if n_nodes < 1000 else (0.34 if n_nodes < 3500 else 0.20)
-    # Match the compact visual scale of the earlier São Paulo renderer:
-    # 3v5 uses s=40 for pursuers and s=34 for evaders, then larger teams scale
-    # down smoothly to avoid covering dense street geometry.
-    p_marker = max(7.0, min(40.0, 40.0 * math.sqrt(8.0 / n_agents)))
-    e_marker = p_marker * 0.85
-    trail_lw = max(0.35, min(1.2, 1.2 * math.sqrt(8.0 / n_agents)))
-    trail = 10 if n_agents <= 20 else 8
+    # Keep these values aligned with render_gnn_gifs.py and the original
+    # São Paulo 50v50 animation used as the README visual reference.
+    p_marker, e_marker, captured_marker = 40.0, 34.0, 26.0
+    trail = 10
 
-    ax.add_collection(LineCollection(segs, colors="0.84", linewidths=edge_lw))
+    ax.add_collection(LineCollection(segs, colors="0.84", linewidths=0.55))
     ax.set_aspect("equal")
     ax.set_xticks([])
     ax.set_yticks([])
@@ -260,23 +254,23 @@ def draw_frame(ax, segs, xy, P, E, C, t: int, city: str):
     for i in range(P.shape[1]):
         pts = np.asarray([xy[P[k, i]] for k in range(t0, t + 1)])
         if len(pts) > 1:
-            ax.plot(pts[:, 0], pts[:, 1], color=P_COLOR, alpha=0.34,
-                    lw=trail_lw)
+            ax.plot(pts[:, 0], pts[:, 1], color=P_COLOR, alpha=0.45,
+                    lw=1.2)
         ax.scatter(*pts[-1], s=p_marker, c=P_COLOR, zorder=5,
                    edgecolors="white", linewidths=0.5)
 
     for j in range(E.shape[1]):
         pos = xy[E[t, j]]
         if C[t, j]:
-            ax.scatter(*pos, s=p_marker * 0.65, c="0.48", marker="x",
-                       zorder=4, linewidths=max(0.8, trail_lw))
+            ax.scatter(*pos, s=captured_marker, c="0.45", marker="x",
+                       zorder=4, linewidths=1.4)
         else:
             pts = np.asarray([
                 xy[E[k, j]] for k in range(t0, t + 1) if not C[k, j]
             ])
             if len(pts) > 1:
-                ax.plot(pts[:, 0], pts[:, 1], color=E_COLOR, alpha=0.30,
-                        lw=max(0.4, trail_lw * 0.85))
+                ax.plot(pts[:, 0], pts[:, 1], color=E_COLOR, alpha=0.35,
+                        lw=1.0)
             ax.scatter(*pos, s=e_marker, c=E_COLOR, zorder=5,
                        edgecolors="white", linewidths=0.5)
 
@@ -301,7 +295,7 @@ def render(city: str, adj, xy, model, cfg, n_p: int, n_e: int,
     ts = range(length + 1)
     frames = []
     for t in ts:
-        fig, ax = plt.subplots(figsize=(7.2, 7.2))
+        fig, ax = plt.subplots(figsize=(8.4, 8.6), dpi=88)
         draw_frame(ax, segs, xy, P, E, C, t, city)
         fig.tight_layout()
         frames.append(fig_to_image(fig))
