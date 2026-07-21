@@ -1,5 +1,5 @@
 <h1 align="center">ASMARL</h1>
-<p align="center"><strong>A General Action-Scoring Framework for Multi-Agent Pursuit-Evasion on Graphs</strong></p>
+<p align="center"><strong>Action-Scoring Multi-Agent Reinforcement Learning for Pursuit-Evasion on Graphs</strong></p>
 
 <p align="center">
   <a href="#highlights">Highlights</a> ·
