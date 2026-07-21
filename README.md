@@ -1,4 +1,4 @@
-<h1 align="center">AS-MARL</h1>
+<h1 align="center">ASMARL</h1>
 <p align="center"><strong>A General Action-Scoring Framework for Multi-Agent Pursuit-Evasion on Graphs</strong></p>
 
 <p align="center">
@@ -21,10 +21,10 @@ grouping or retraining.
 
 ## Overview
 
-AS-MARL addresses the action-space mismatch between standard multi-agent reinforcement learning
+ASMARL addresses the action-space mismatch between standard multi-agent reinforcement learning
 and graph pursuit-evasion. A pursuer may stay or move to a neighboring vertex, so its legal action
 set changes with both the current vertex and the graph. Instead of assigning a fixed output neuron
-to an arbitrary neighbor slot, AS-MARL embeds and scores the currently admissible candidate
+to an arbitrary neighbor slot, ASMARL embeds and scores the currently admissible candidate
 vertices directly, then applies a masked softmax over that set.
 
 The repository contains three complementary learned instances and two search deployments:
@@ -166,7 +166,7 @@ therefore score variable candidate sets, while PPO, GAE, checkpointing, and the 
 pathway remain shared across the model families.
 
 <p align="center">
-  <img src="assets/fig_architecture.png" width="98%" alt="AS-MARL action-scoring and PPO pipeline">
+  <img src="assets/fig_architecture.png" width="98%" alt="ASMARL action-scoring and PPO pipeline">
 </p>
 <p align="center"><em>
 Framework view: size-independent vertex features, a centralized representation pathway,
