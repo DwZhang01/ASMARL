@@ -23,15 +23,32 @@ sims/move and ms/move alongside any capture numbers.
 - `run_puct_eval.py` — resume-safe campaign driver (per-city JSON, per-cell
   checkpointing, matched starts `rng_base + gi` per strategy, process-parallel
   over cities; CPU planner with a configurable environment device).
+- `fast_planner.py` — compiled planner used by the paper's final-test cells;
+  its default path retains the validated small-team implementation, while an
+  explicit diagnostic flag enables an exact progressive top-M product builder
+  without materializing an exponentially large intermediate Cartesian product.
 - `soft_spd.py` — no-search stochastic SPD control using the same truncated
   product prior as PUCT-H; integrated into `run_puct_eval.py` through
   `--soft_spd_temps`.
-- `neural_root.py` / `eval_neural_root.py` — one batched AS-MAT enc-dec prior
-  at each real root, geometrically mixed with SPD; internal tree nodes and
-  leaf evaluation remain heuristic.
+- `neural_root.py` / `eval_neural_root.py` — one batched AS-MAT or AS-GNN
+  prior at each real root, geometrically mixed with SPD; internal tree nodes
+  and leaf evaluation remain heuristic.  Anchor-free and anchor-feature
+  checkpoints retain their own observation frames.
+- `benchmark_policy_latency.py` — matched batch-one decision latency for
+  Soft-SPD, AS-MAT, AS-GNN, PUCT-H, and both neural-root hybrids.
+- `run_gnn_root_finaltest.sh` / `summarize_gnn_root_finaltest.py` —
+  validation-frozen five-training-seed AS-GNN+PUCT-H final-test campaign and
+  hierarchical paired statistics.
 - `test_puct_multi.py` — P6/C12 sanity through the multi model, capture
   semantics, exact flee replication vs env (~18k decisions, incl. active
   avoid_pendant on a pendant graph, cd 0/1), env-integration smoke.
+- `run_search_seed_repeats.sh` / `paired_search_stats.py` — five-seed
+  final-test PUCT-H and Soft-SPD evaluation plus hierarchical paired-city
+  bootstrap statistics (and paired episode resampling when both raw arrays
+  are available).
+- `run_large_team_diagnostic.sh` / `summarize_large_team_diagnostic.py` —
+  fixed-budget 5v5--50v50 subset diagnostic with joint-space coverage,
+  planning latency, and same-city AS-GNN context.
 
 ## Why the TURN-BASED model (not the dodge model)
 
@@ -44,14 +61,15 @@ cannot remove the actual reply. This makes the modeled reply set conservative,
 but finite-budget MCTS with heuristic leaves does not provide a formal lower
 bound on realized performance.
 
-## Protocol (mirrors paper Table 2 harness)
+## Current final-test protocol
 
-3v5, T=500, flee + avoid_pendant on, capture_distance=0, 16 episodes/city,
-matched starts `env._rng.manual_seed(12345 + gi)` before every strategy.
-CAVEAT: env runs on CPU here; the paper's Trained/Hungarian rows used a CUDA
-env RNG, so spawn streams differ from those runs. Strategies inside this
-driver are exactly paired; comparison to published ASMAT numbers is at the
-city-aggregate level (re-run pairable on a free GPU later if wanted).
+The paper's final-test search family uses 64 cities per tier, 16 episodes per
+city, T=500, flee + avoid_pendant on, capture_distance=0, and the CUDA
+environment.  Every method receives the same initial-state stream through
+`env._rng.manual_seed(12345 + gi)`.  PUCT-H uses the compiled planner, 512
+simulations/move, visit-count root sampling at tau=0.7, and top-64 joint
+actions.  Historical CPU campaigns remain documented below but are not mixed
+into the current final-test table or its paired statistics.
 
 ## Runs
 
@@ -554,3 +572,190 @@ Artifacts:
 Together with the 15 base-3v5 files, a final integrity audit covered 60 unique
 scale/composition/seed files and 61,440 episodes; every protocol, shape,
 finite-value, capture-range, length, and terminal-consistency assertion passed.
+
+## 2026-07-20 five-seed search audit and paired statistics (DONE)
+
+The corrected final-test PUCT-H and Soft-SPD policies were repeated with
+planner/action-sampling seeds 0--4.  Initial states remain fixed by city
+(`rng_base=12345+gi`); all 75 campaigns (three tiers times four PUCT
+compositions plus Soft-SPD, times five seeds) contain 64 cities and 16
+episodes/city.  Values are mean+/-population std across evaluation seeds.
+
+| tier | PUCT-H Full/Frac/Len (3v5) | Soft-SPD Full/Frac/Len |
+|---|---:|---:|
+| Small | 100.00+/-0.00 / 100.00+/-0.00 / 86.54+/-0.56 | 100.00+/-0.00 / 100.00+/-0.00 / 103.92+/-1.14 |
+| Medium | 98.42+/-0.27 / 99.30+/-0.15 / 196.17+/-2.40 | 98.03+/-0.45 / 99.17+/-0.20 / 205.31+/-1.00 |
+| Large | 88.91+/-0.52 / 94.61+/-0.41 / 300.08+/-2.42 | 89.92+/-0.41 / 95.35+/-0.10 / 292.21+/-0.46 |
+
+The original Large PUCT-H realization (89.16/95.18/298.93) is within one
+cross-seed standard deviation of the new mean; the high result is therefore
+not a lucky random implementation.  The other Large PUCT-H compositions are
+99.02+/-0.28 Full at 5v5, 70.49+/-1.11 at 3v7, and 100.00+/-0.00 at 3v1.
+
+`paired_search_stats.py` performs a 100,000-draw hierarchical bootstrap.
+Cities are resampled jointly.  Direct AS-MAT retains only per-city means, so
+direct--hybrid uses same-training-seed and city pairing.  Search/hybrid files
+retain raw episodes, so those comparisons additionally resample matched
+episode indices within city; unrelated training and search seed axes remain
+independent.  On Large 3v5, hybrid--direct is +9.63 Full points (95% CI
+[+5.64,+14.08]), +1.86 Frac points ([+0.33,+3.50]), and -65.44 steps
+([-78.62,-54.53]).  Hybrid--PUCT-H is +3.83 Full points
+([-0.92,+8.16]), +1.63 Frac points ([-0.92,+3.93]), and -44.24 steps
+([-66.07,-21.83]).  This supports a robust time/complementarity claim, while
+the capture-rate intervals against standalone search correctly prevent a
+uniform-dominance claim.
+
+Commands and compact artifact:
+
+```bash
+GPU=0 SCALES="small medium" ./extensions/puct_baseline/run_search_seed_repeats.sh
+GPU=1 SCALES="large" ./extensions/puct_baseline/run_search_seed_repeats.sh
+python -m extensions.puct_baseline.paired_search_stats
+```
+
+`results/search_paired_stats.json` is the machine-readable source used by the
+paper tables; raw per-city campaign directories remain ignored by Git.
+
+## 2026-07-20 fixed-budget large-team diagnostic (DONE)
+
+The default fast planner continues to reject unsafe large intermediate
+Cartesian products.  For this diagnostic only, `--large_team_beam` enables an
+exact progressive top-M builder for the same positive factorized prior.  It
+retains the top M partial products after every agent, which is exact because a
+discarded prefix has the same available suffix factors as every retained
+prefix.  Small-team paper cells keep their original implementation path.
+
+The diagnostic uses the first eight Large final-test cities, four episodes per
+city, seed 0, 512 simulations/move, top-64, and two workers on an otherwise
+idle node.  AS-GNN context uses the same cities but five training seeds and 16
+episodes/city, so it is context rather than an episode-paired test.
+
+| team | PUCT-H Full/Frac/Len | ms/move | mean log10 full actions | mean retained | mean log10 coverage | AS-GNN Full |
+|---|---:|---:|---:|---:|---:|---:|
+| 5v5 | 100.0 / 100.0 / 193 | 5.8 | 3.30 | 32 | -1.79 | 98.1+/-1.9 |
+| 10v10 | 75.0 / 95.3 / 299 | 14.3 | 6.63 | 64 | -4.83 | 98.6+/-2.1 |
+| 20v20 | 21.9 / 72.5 / 455 | 45.6 | 13.19 | 64 | -11.38 | 98.0+/-4.1 |
+| 50v50 | 0.0 / 54.2 / 500 | 190.5 | 32.38 | 64 | -30.58 | 98.1+/-3.8 |
+
+This is stronger and more accurate than saying that PUCT-H cannot run.  The
+progressive builder makes it executable, but the fixed candidate set covers a
+vanishing share of the full root action space and both performance and latency
+degrade sharply.  The result directly motivates amortized, per-agent learned
+action scoring for large teams without presenting the subset as a full-corpus
+baseline.
+
+Command and compact artifact:
+
+```bash
+GPU=1 ./extensions/puct_baseline/run_large_team_diagnostic.sh
+```
+
+`results/large_team_diagnostic.json` stores the protocol, weighted root-space
+statistics, PUCT-H metrics, and same-city AS-GNN context.
+
+## 2026-07-22 matched decision latency (DONE)
+
+`benchmark_policy_latency.py` times batch-one decisions on one median-node
+final-test city per tier after 20 warm-up steps.  Each method follows its own
+live trajectory for 300 timed decisions.  The common environment transition is
+excluded; method-specific observation packing, policy sampling, transfers,
+prior construction, and search are included.  Search uses one CPU thread on an
+AMD Threadripper PRO 9955WX; neural forwards use one RTX 5090.
+
+| method | Small ms | Medium ms | Large ms |
+|---|---:|---:|---:|
+| Soft-SPD | 0.18 | 0.18 | 0.19 |
+| AS-MAT | 0.83 | 0.85 | 0.86 |
+| AS-GNN | 1.26 | 1.20 | 1.25 |
+| PUCT-H | 4.04 | 4.89 | 7.68 |
+| AS-MAT+PUCT-H | 5.45 | 5.97 | 8.62 |
+| AS-GNN+PUCT-H | 5.51 | 7.37 | 8.62 |
+
+At 512 simulations, standalone search is about 5--9x the batch-one AS-MAT
+latency and 3--6x AS-GNN, and both hybrids remain planning-dominated.  This table
+is deliberately separate from the batch-16 throughput measurement in
+`time_deploy.py`; learned policies can batch independent environments, while
+the current PUCT trees are serial.  Full mean/std/median/p95 samples and the
+city metadata are in `results/policy_latency.json`.
+
+## 2026-07-20 anchor-feature neural-root feasibility (DONE, validation pilot)
+
+`eval_neural_root.py` formerly applied `make_anchor_free` to every enc-dec
+checkpoint.  It now does so only when the checkpoint records
+`anchor_free=true`, allowing a real 54-dimensional anchor model to supply the
+root prior.  On the first 12 Small validation cities (AS-MAT absmin seed 0,
+16 episodes/city, 512 simulations), the independently run lambda sweep gives:
+
+| neural weight lambda | Full% | Frac% | Len |
+|---:|---:|---:|---:|
+| 0.00 (pure PUCT) | 100.0 | 100.0 | 69.3 |
+| 0.25 | 97.9 | 98.0 | 76.8 |
+| 0.50 | 97.4 | 97.6 | 76.2 |
+| 0.75 | 97.9 | 98.2 | 74.4 |
+| 1.00 | 96.9 | 97.8 | 89.3 |
+
+The historical direct anchor policy on these 12 cities is approximately
+99.0/99.0/89.6 (city means).  Thus anchor checkpoints are mechanically
+compatible with PUCT and can shorten the direct policy's episodes, but this
+pilot provides no evidence that their prior improves pure PUCT.  Do not use
+the relative-feature lambda=0.75 as an anchor headline setting; any such claim
+would require a separately frozen multi-seed validation campaign.  Raw pilot:
+`results/anchor_root_sweep12_s512.json` (ignored by Git).
+
+## 2026-07-20 AS-GNN neural-root PUCT (DONE)
+
+The generic root-prior callback now accepts AS-GNN probabilities in the same
+padded action-slot order as AS-MAT.  The deployment path builds the live graph
+observation and evaluates only the actor trunk for a separate-critic model;
+internal tree nodes remain SPD-guided and no learned critic enters backup.
+
+Selection was repeated independently on AS-GNN seed 0.  On the first 12 Small
+validation cities, lambda 0/0.25/0.5/0.75/1 gives lengths
+69.3/47.9/44.8/43.8/43.9 at network temperature 1 (all 100% Full).  At
+lambda=0.75, temperatures 0.7/1/1.5/2 give Full/Len of
+99.5/47.5, 100/43.5, 100/44.1, and 100/44.9.  The frozen lambda=0.75,
+network-temperature=1 setting then clears the full 54-city validation split
+at 100/100/44.5 before any final-test run.
+
+Five training seeds x 64 final-test cities x 16 episodes give:
+
+| tier | direct AS-GNN Full/Frac/Len | AS-GNN+PUCT-H Full/Frac/Len |
+|---|---:|---:|
+| Small | 99.98+/-0.04 / 99.99+/-0.02 / 54.52+/-0.45 | 100.00+/-0.00 / 100.00+/-0.00 / 53.04+/-0.44 |
+| Medium | 99.84+/-0.13 / 99.88+/-0.09 / 131.78+/-3.87 | 99.67+/-0.17 / 99.76+/-0.13 / 119.49+/-1.92 |
+| Large | 79.51+/-6.67 / 90.78+/-3.37 / 330.95+/-20.22 | 89.77+/-4.45 / 93.48+/-2.80 / 257.01+/-23.03 |
+
+The 100,000-draw paired training-seed/city bootstrap on Large gives hybrid
+minus direct AS-GNN: +10.25 Full points [5.88, 14.98], +2.70 Frac points
+[0.98, 4.58], and -73.93 steps [-84.72, -64.08].  Versus standalone PUCT-H,
+the rate intervals include zero (+0.86 Full [-4.40, 5.66], -1.13 Frac
+[-4.34, 1.71]), while length improves by -43.07 steps [-65.89, -18.26].
+All three Large AS-GNN-hybrid minus AS-MAT-hybrid intervals include zero, so
+the evidence supports a backbone-generic root guide but no ranking between the
+two learned priors.  Average planning plus network-batch costs are
+3.44+0.82, 4.43+0.86, and 4.95+0.92 ms (Small/Medium/Large; network is one
+batch of 16 environments).
+
+Raw artifacts are
+`results/gnn_root_ft_{small,medium,large}_s{0,1,3,42,99}_fleeprior_v2.json`;
+validation pilots are `results/gnn_root_{pilot12,temp_pilot12,val}_s512*.json`.
+`results/gnn_root_stats.json` is the compact audited source for the paper.
+
+## 2026-07-21 Greedy-SPD final-test replication (DONE)
+
+`run_greedy_spd_finaltest_grid.sh` re-evaluated the deterministic Greedy-SPD
+reference on all 64 final-test cities, 16 episodes per city, three scales, and
+four compositions.  It uses the paper's CUDA spawn streams
+(`rng_base=12345+city_index`) and the same deterministic `Flee`
+opponent.  Cap/Frac/Len are:
+
+| tier | 3v5 | 5v5 | 3v7 | 3v1 |
+|---|---:|---:|---:|---:|
+| Small | 4.1/25.6/482 | 14.4/43.4/435 | 1.3/20.5/495 | 68.9/68.9/167 |
+| Medium | 2.0/18.0/492 | 7.8/32.5/468 | 0.2/11.6/499 | 59.2/59.2/220 |
+| Large | 1.2/15.8/496 | 6.6/31.3/475 | 0.2/10.4/499 | 59.8/59.8/225 |
+
+All 768 per-city records match the earlier `ft_fast_*` Greedy episode arrays
+exactly (captures, all-captured flags, lengths, and rewards; zero mismatches).
+The compact output is `results/greedy_spd_grid_summary.json`, generated by
+`summarize_greedy_spd_grid.py`.

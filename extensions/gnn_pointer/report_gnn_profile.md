@@ -4,7 +4,7 @@
 测量脚本：`extensions/gnn_pointer/profile_gnn.py`（新增，核心代码未改动）；原始数据 JSON 位于 `extensions/gnn_pointer/logs/profile_*.json`。
 iter 画像中 rollout 的对手为默认 flee（deterministic 2-core greedy flee，avoid_pendant 开启），与 `train_gnn.py` 训练配置一致。
 
-**落地状态（同日实施）**：SpMM 稀疏聚合已直接替换进 `model.py` / `cross_model.py`（无开关、无近似，state_dict 不变），三级验证全部通过；训练冒烟实测端到端 4.3 倍（平均 1291 → 约 5556 steps/s）。详见第 7 节。
+**落地状态（同日实施）**：SpMM 稀疏聚合已直接替换进 `model.py`（无开关、无近似，state_dict 不变），三级验证全部通过；训练冒烟实测端到端 4.3 倍（平均 1291 → 约 5556 steps/s）。详见第 7 节。
 
 ## 摘要（TL;DR）
 
@@ -35,7 +35,7 @@ iter 画像中 rollout 的对手为默认 flee（deterministic 2-core greedy fle
 
 - FPS：中位城市 1327 steps/s，最大城市 593 steps/s（生产运行为 254 城轮询，平均 1291 steps/s，与中位城市测值一致）。
 - 峰值显存：中位城市 3.37GB，最大城市 8.55GB（训练运行的峰值由池内最大城市决定）。
-- 结论：**PPO 更新阶段的整图前向+反向占 87-90%**。obs 重建、GAE、日志同步、图切换均可忽略，不值得优化。`train_gnn_cross.py`（GNN 编码器 + 交叉注意力解码器，11.74h）共享同一个整图 GraphSAGE 编码器，瓶颈相同。
+- 结论：**PPO 更新阶段的整图前向+反向占 87-90%**。obs 重建、GAE、日志同步、图切换均可忽略，不值得优化。
 
 与其他基线的实测训练成本对照（同为 50M 步、同环境、5090）：
 
@@ -156,7 +156,7 @@ local 的 ball M=323-360，只算 5% 的节点；n≈7000 规模上唯一能放�
 
 优先级建议：
 
-- **P0：SpMM 聚合（已完成，2026-07-02 直接替换进源码，无开关，见第 7 节）**。`model.py` 的 encode 与两处 head、`cross_model.py` 的 `_encode_nodes` 全部切换；`_GraphAggCache` 在 `rebind_graph` 换图时按张量身份自动重建 CSR（约 1ms）。旧 checkpoint 直接互通。
+- **P0：SpMM 聚合（已完成，2026-07-02 直接替换进源码，无开关，见第 7 节）**。`model.py` 的 encode 与两处 head 全部切换；`_GraphAggCache` 在 `rebind_graph` 换图时按张量身份自动重建 CSR（约 1ms）。旧 checkpoint 直接互通。
 - **P1：bf16 autocast 开关**。对 SpMM 路径再拿 2 倍（N=312），实现里稀疏乘需保持 fp32（`profile_gnn.py` 的 `_SpmmFixed` 已给出可复用的写法）。非严格等价，建议与 P0 分开验证。
 - **P2：放大 minibatch 至 1024**（可选，非等价）：SpMM 后显存允许，吞吐再 +40%；PPO 动力学改变（每 epoch 更新次数变少），需要重验一次收敛质量，或按线性缩放调 lr。
 - **P3：local 训练版**：留到 large/huge 直训或 warm-start 微调提上日程时再做（配合 osm_large 失败后的微调计划），届时与 SpMM 组合并把 ball 预计算按 rollout 摊销。
@@ -184,7 +184,6 @@ local 的 ball M=323-360，只算 5% 的节点；n≈7000 规模上唯一能放�
 改动文件：
 
 - `extensions/gnn_pointer/model.py`：新增 `build_agg_matrices`（行归一化 D^-1 (A+I)，CSR，COO 兜底）、`_SpmmAgg`（自定义 autograd Function，反向为显式 agg^T 稀疏乘，autocast 安全）、`_GraphAggCache`（按 (padded_adj, valid_mask) 张量身份的单槽缓存，`rebind_graph`/`set_graph` 换图自然失效，重建约 1ms）与共享编码函数 `sage_encode`（节点主序 (N,B,d)，每层稀疏乘零拷贝 reshape）。`GNNPointerModel.encode` 切换为稀疏聚合；`_forward` / `get_value` 的 value/pointer head 改为先 gather 再计算（去掉全图 value head 与 `repeat_interleave` 复制）。`GraphSAGELayer.forward` 保留原 gather 实现作为参照路径；参数结构与 state_dict 完全不变。
-- `extensions/gnn_pointer/cross_model.py`：`_encode_nodes` 改用共享 `sage_encode`（同一缓存机制）。
 - `extensions/gnn_pointer/train_gnn.py`：仅更新过时的 minibatch 显存注释（默认 256 不变，保持与已发表配方可比）。
 - `extensions/gnn_pointer/profile_gnn.py`：转为 legacy-vs-production 回归工具。
 

@@ -17,6 +17,12 @@ results_*/
 plots/
 summary/
 wandb/
+
+# Keep the compact, machine-readable latency summary cited by the PUCT notes.
+!extensions/puct_baseline/results/
+extensions/puct_baseline/results/*
+!extensions/puct_baseline/results/policy_latency.json
+
 out/
 out_*/
 

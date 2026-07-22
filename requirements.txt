@@ -11,6 +11,7 @@ torch==2.10.0
 numpy==2.4.3
 scipy==1.17.0
 networkx==3.6.1
+numba==0.64.0
 matplotlib==3.10.8
 pillow==12.1.0
 wandb==0.24.2

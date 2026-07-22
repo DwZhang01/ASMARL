@@ -9,7 +9,7 @@ export CUDA_VISIBLE_DEVICES=${GPU:-0}
 
 RES=extensions/puct_baseline/results
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+PC=${POOL_CACHE_ROOT:-$FT/.cache}
 
 ft() { # scale pursuers evaders workers
   local scale=$1 np=$2 ne=$3 workers=$4

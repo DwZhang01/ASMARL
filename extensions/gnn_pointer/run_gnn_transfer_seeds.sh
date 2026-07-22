@@ -2,7 +2,7 @@
 # GNN+agent_dist zero-shot transfer eval, 3 seeds x {Medium(dataset_large),
 # Large(dataset_huge)}, all team comps, 16 episodes, Trained-only. GPU4 (5090).
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../.."
 export PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=4
 for seed in 0 1 3; do
     d="checkpoints/osm_gnn_agentdist_s${seed}"

@@ -106,6 +106,22 @@ def _soft_spd_temperature(name: str) -> float:
     return float(name.removeprefix("SoftSPD_t").replace("p", "."))
 
 
+def _factorized_soft_spd_name(temperature: float) -> str:
+    return f"FactorizedSoftSPD_t{temperature:g}".replace(".", "p")
+
+
+def _factorized_soft_spd_temperature(name: str) -> float:
+    return float(name.removeprefix("FactorizedSoftSPD_t").replace("p", "."))
+
+
+def _soft_anchor_name(temperature: float) -> str:
+    return f"SoftAnchor_t{temperature:g}".replace(".", "p")
+
+
+def _soft_anchor_temperature(name: str) -> float:
+    return float(name.removeprefix("SoftAnchor_t").replace("p", "."))
+
+
 def _run_city(gi: int) -> str:
     a = _CTX["args"]
     entry = _CTX["pool"][gi]
@@ -142,12 +158,44 @@ def _run_city(gi: int) -> str:
     t_city = time.time()
     for sname in todo:
         timing = None
+        policy = None
         if sname in ("Greedy", "Hungarian"):
             assert dist_mat is not None and next_step is not None
             mk = make_greedy_strategy if sname == "Greedy" else make_hungarian_strategy
             fn = as_masked(mk(env, dist_mat, next_step))
         elif sname == "Random":
             fn = as_masked(make_random_strategy(env))
+        elif sname.startswith("SoftAnchor_t"):
+            temperature = _soft_anchor_temperature(sname)
+            seed = _puct_seed(
+                a["seed"], gi,
+                2_000_000 + int(round(10_000 * temperature)))
+            from extensions.puct_baseline.soft_anchor import (
+                FactorizedSoftAnchorPursuer)
+            # Intentionally pass anchor vectors and legal candidates only.
+            # In particular, this branch never reads env.all_pairs_dist.
+            policy = FactorizedSoftAnchorPursuer(
+                env.anchor_distances.detach().cpu().numpy(),
+                env.padded_adj.detach().cpu().numpy(),
+                env.valid_mask.detach().cpu().numpy(),
+                horizon=env.max_steps, beta=a["soft_anchor_beta"],
+                temperature=temperature, seed=seed)
+            fn, timing = make_puct_strategy(env, policy)
+        elif sname.startswith("FactorizedSoftSPD_t"):
+            temperature = _factorized_soft_spd_temperature(sname)
+            cfg = PUCTConfig(
+                beta_p=a["soft_spd_beta"], prior_floor=0.0,
+                seed=_puct_seed(a["seed"], gi,
+                                1_000_000 + int(round(10_000 * temperature))),
+            )
+            ref = puct_pursuer_from_env(env, cfg)
+            g = ref.game
+            from extensions.puct_baseline.soft_spd import (
+                FactorizedSoftSPDPursuer)
+            policy = FactorizedSoftSPDPursuer(
+                g.padded_adj, g.valid_mask, g.D, g.T, g.r, cfg,
+                temperature=temperature)
+            fn, timing = make_puct_strategy(env, policy)
         elif sname.startswith("SoftSPD_t"):
             temperature = _soft_spd_temperature(sname)
             cfg = PUCTConfig(
@@ -188,7 +236,8 @@ def _run_city(gi: int) -> str:
                     known_opponent=(a.get("opponent_model", "paranoid")
                                     == "flee"),
                     select=a.get("root_select", "argmax"),
-                    root_temp=a.get("root_temp", 0.7))
+                    root_temp=a.get("root_temp", 0.7),
+                    allow_large_teams=a.get("large_team_beam", False))
             fn, timing = make_puct_strategy(env, policy)
         else:
             raise ValueError(sname)
@@ -206,7 +255,17 @@ def _run_city(gi: int) -> str:
         if timing is not None and timing["plans"]:
             rec["plans"] = timing["plans"]
             rec["plan_ms_mean"] = round(1e3 * timing["plan_s"] / timing["plans"], 3)
-            rec["max_joint"] = a["max_joint"]
+            if (sname.startswith("FactorizedSoftSPD_t") or
+                    sname.startswith("SoftAnchor_t")):
+                rec["joint_enumeration"] = False
+                if sname.startswith("SoftAnchor_t"):
+                    rec["pairwise_spd"] = False
+                    rec["anchor_hop_unit"] = round(
+                        float(policy.anchor_hop_unit), 9)
+            else:
+                rec["max_joint"] = a["max_joint"]
+        if policy is not None and hasattr(policy, "joint_space_diagnostics"):
+            rec["joint_space"] = policy.joint_space_diagnostics()
         blob["strategies"][sname] = rec
 
         tmp = path + ".tmp"                        # checkpoint after EVERY cell
@@ -306,8 +365,17 @@ def main():
     p.add_argument("--soft_spd_temps", default="",
                    help="comma-separated temperatures for the no-search "
                         "Soft-SPD control, e.g. 0.5,0.7,1.0")
+    p.add_argument("--factorized_soft_spd_temps", default="",
+                   help="comma-separated temperatures for scalable Soft-SPD "
+                        "without joint-action enumeration")
+    p.add_argument("--soft_anchor_temps", default="",
+                   help="comma-separated temperatures for factorized "
+                        "Soft-Anchor (landmark features + legal moves only)")
     p.add_argument("--soft_spd_beta", type=float, default=1.0,
                    help="per-pursuer SPD softmax beta (PUCT-H default: 1.0)")
+    p.add_argument("--soft_anchor_beta", type=float, default=1.0,
+                   help="Soft-Anchor beta after restoring landmark lower "
+                        "bounds to hop units (default: 1.0)")
     p.add_argument("--soft_spd_floor", type=float, default=0.05,
                    help="joint-prior floor (PUCT-H default: 0.05)")
     p.add_argument("--heuristics", default="Greedy,Hungarian",
@@ -337,6 +405,11 @@ def main():
                    help="'fast' = numba-compiled implementation (~50x) of "
                         "the same planner design; do not mix implementations "
                         "planners within one results table")
+    p.add_argument(
+        "--large_team_beam", action="store_true",
+        help="opt into the exact bounded top-M joint-product builder when the "
+             "legacy pre-cap Cartesian product exceeds its scratch buffer; "
+             "intended only for the 10v10/20v20/50v50 scaling diagnostic")
     p.add_argument("--opponent_model", default="paranoid",
                    choices=["paranoid", "flee"],
                    help="fast planner only. 'flee' folds the EXACT env flee "
@@ -355,9 +428,22 @@ def main():
 
     strategies = [s for s in args.heuristics.split(",") if s]
     soft_temps = [float(s) for s in args.soft_spd_temps.split(",") if s]
+    factorized_soft_temps = [
+        float(s) for s in args.factorized_soft_spd_temps.split(",") if s]
+    soft_anchor_temps = [
+        float(s) for s in args.soft_anchor_temps.split(",") if s]
     if any((not np.isfinite(t)) or t <= 0 for t in soft_temps):
         p.error("--soft_spd_temps values must be finite and > 0")
+    if any((not np.isfinite(t)) or t <= 0 for t in factorized_soft_temps):
+        p.error("--factorized_soft_spd_temps values must be finite and > 0")
+    if any((not np.isfinite(t)) or t <= 0 for t in soft_anchor_temps):
+        p.error("--soft_anchor_temps values must be finite and > 0")
+    if not np.isfinite(args.soft_anchor_beta) or args.soft_anchor_beta <= 0:
+        p.error("--soft_anchor_beta must be finite and > 0")
     strategies += [_soft_spd_name(t) for t in soft_temps]
+    strategies += [
+        _factorized_soft_spd_name(t) for t in factorized_soft_temps]
+    strategies += [_soft_anchor_name(t) for t in soft_anchor_temps]
     strategies += [f"PUCT{int(s)}" for s in args.sims.split(",") if s]
 
     if args.aggregate_only:
@@ -367,6 +453,8 @@ def main():
 
     if args.root_select == "temp" and args.planner != "fast":
         p.error("--root_select temp requires --planner fast")
+    if args.large_team_beam and args.planner != "fast":
+        p.error("--large_team_beam requires --planner fast")
     print(f"[protocol] flee opponent: deterministic 2-core greedy flee "
           f"(avoid_pendant on), capture_distance=0, "
           f"{args.n_pursuers}v{args.n_evaders}, T={args.max_steps}, "
@@ -403,6 +491,8 @@ def main():
     if args.planner != "numpy":
         # Only stamped when non-default so pre-flag city files stay valid.
         protocol["planner"] = args.planner
+    if args.large_team_beam:
+        protocol["joint_builder"] = "exact-progressive-top-M"
     if args.opponent_model != "paranoid":
         protocol["opponent_model"] = args.opponent_model
     if args.root_select != "argmax":
@@ -414,6 +504,26 @@ def main():
             "beta_p": args.soft_spd_beta,
             "prior_floor": args.soft_spd_floor,
             "max_joint": args.max_joint,
+            "search_simulations": 0,
+        }
+    if factorized_soft_temps:
+        protocol["factorized_soft_spd"] = {
+            "temperatures": factorized_soft_temps,
+            "beta_p": args.soft_spd_beta,
+            "joint_enumeration": False,
+            "joint_truncation": None,
+            "prior_floor": None,
+            "search_simulations": 0,
+        }
+    if soft_anchor_temps:
+        protocol["soft_anchor"] = {
+            "temperatures": soft_anchor_temps,
+            "beta": args.soft_anchor_beta,
+            "distance_surrogate": "ALT L_inf landmark lower bound",
+            "anchor_normalization": "recover hop unit from legal edges",
+            "information": "normalized anchors + legal one-step candidates",
+            "pairwise_spd": False,
+            "joint_enumeration": False,
             "search_simulations": 0,
         }
     os.makedirs(args.out_dir, exist_ok=True)

@@ -11,7 +11,7 @@ export CUDA_VISIBLE_DEVICES=4
 W=${1:-10}
 RES=extensions/puct_baseline/results
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+PC=${POOL_CACHE_ROOT:-$FT/.cache}
 
 run () { # scale comp_p comp_e
     echo "[stageE] $1 ${2}v${3} (paired)"

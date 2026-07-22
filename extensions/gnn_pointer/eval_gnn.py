@@ -190,7 +190,7 @@ def main():
         results[key] = agg
 
     # Dataset-suffixed filename so large/huge do not clobber the heldout json
-    # (matches eval_cross / eval_adonly conventions). Merge-update so partial
+    # (matches the other evaluators' conventions). Merge-update so partial
     # reruns (e.g. --comps 10v10 later) accumulate instead of clobbering.
     suffix = "" if args.dataset == "heldout" else f"_{args.dataset}"
     out = args.out or os.path.join(args.ckpt_dir, f"eval_osm{suffix}_results.json")

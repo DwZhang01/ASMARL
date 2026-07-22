@@ -18,6 +18,8 @@ import os
 import numpy as np
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results_fresh")
+REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     "..", "..", ".."))
 SEEDS = [0, 1, 3, 42, 99]
 SEEDS3 = [0, 1, 3]
 
@@ -130,9 +132,13 @@ def table5():
     comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
     for scale in ("small", "medium", "large"):
         print(f"\n --- {scale.upper()} ---")
-        for lbl, m in (("AS-GNN", "gnn"), ("AS-MAT (enc-dec)", "encdec"),
-                       ("AS-MAT (joint)", "joint")):
-            _row(lbl, f"ft_{m}_s{{sd}}_{scale}.json", comps, SEEDS)
+        rows = [
+            ("AS-GNN", f"ft_gnn_s{{sd}}_{scale}.json"),
+            ("AS-MAT (enc-dec)", f"ft_encdec_s{{sd}}_{scale}.json"),
+            ("AS-MAT (joint)", f"ft_joint_s{{sd}}_{scale}.json"),
+        ]
+        for lbl, pattern in rows:
+            _row(lbl, pattern, comps, SEEDS)
 
 
 def _tex_capfraclen(ms):
@@ -195,9 +201,11 @@ def latex_t2():
     # enc-dec row = the AIAYN (post-norm, interleaved) layout since 2026-07-14
     # (extensions/encdec_aiayn, ckpts osm_aiayn_rel_s*); the previous two-stage
     # layout's ft_encdec_s* files stay in this dir as the design-space record.
-    rows = [("AS-GNN (relative)", "ft_gnn_s{{sd}}_{sc}.json"),
-            ("AS-MAT (enc-dec, relative)", "ft_encdec_aiayn_s{{sd}}_{sc}.json"),
-            ("AS-MAT (joint, relative)", "ft_joint_s{{sd}}_{sc}.json")]
+    rows = [
+        ("AS-GNN", "ft_gnn_s{{sd}}_{sc}.json"),
+        ("AS-MAT (enc-dec)", "ft_encdec_aiayn_s{{sd}}_{sc}.json"),
+        ("AS-MAT (joint)", "ft_joint_s{{sd}}_{sc}.json"),
+    ]
     labels = {"small": "\\emph{Small Graphs (test cities)}",
               "medium": "\\emph{Medium Graphs (zero-shot)}",
               "large": "\\emph{Large Graphs (zero-shot)}"}
@@ -306,8 +314,7 @@ def latex_t3():
 
 def latex_t4():
     print("% ---- fresh feature frame (tab:feature-frame) auto-emitted by aggregate_fresh --table t4 --latex ----")
-    rows = [("relative", "rel"), ("both (absolute $+$ relative)", "both"),
-            ("absolute only", "abs")]
+    rows = [("relative", "rel"), ("absolute", "abs"), ("both", "both")]
     data = []
     for _, var in rows:
         sm, _ = _agg(f"t4_{var}_s{{sd}}_small.json", "base_3v5", SEEDS)
@@ -325,6 +332,13 @@ def latex_t4():
         for r in range(len(rows)):
             if vals[r] == order[0]:
                 bold[r][c] = True
+    # Table caption resolves a displayed Small-Cap tie by the corresponding
+    # Small episode length rather than bolding every rounded tie.
+    cap_ties = [r for r in range(len(rows)) if bold[r][0]]
+    if len(cap_ties) > 1:
+        best_len = min(round(data[r][1][0]) for r in cap_ties)
+        for r in cap_ties:
+            bold[r][0] = round(data[r][1][0]) == best_len
     for r, (lbl, _) in enumerate(rows):
         cells = " & ".join(_fmt(data[r][c], bold=bold[r][c], len_int=(c == 1))
                            for c in range(4))
@@ -343,9 +357,9 @@ def latex_t7():
     # group protocol is needed); joint keeps group decoding (whole-sequence
     # attention still shifts with team size even without IDs).
     rows = [("AS-GNN", "t7_gnn_s{sd}.json"),
+            ("AS-MAT (enc-dec)", "t7_aiaynnative_s{sd}.json"),
             ("AS-MAT (joint), grouped", "t7_jointgrp_s{sd}.json"),
-            ("AS-MAT (joint), native", "t7_jointnative_s{sd}.json"),
-            ("AS-MAT (enc-dec)", "t7_aiaynnative_s{sd}.json")]
+            ("AS-MAT (joint), native", "t7_jointnative_s{sd}.json")]
     data = []
     for _, pat in rows:
         cells = []
@@ -354,11 +368,18 @@ def latex_t7():
             assert ms is not None, f"missing t7 data for {pat} {comp}"
             cells.extend(ms)
         data.append(cells)
-    # bold best Cap per comp block only (old-table convention)
+    # Bold best Cap per composition, including the separately emitted
+    # Factorized Soft-SPD row in the paper table.
+    with open(os.path.join(
+            REPO, "extensions", "puct_baseline", "results",
+            "factorized_soft_spd_large_teams_summary.json")) as f:
+        soft = json.load(f)["teams"]
+    soft_cap = [soft[x]["summary"]["cap"]["mean"]
+                for x in ("10v10", "20v20", "50v50")]
     bold = [[False] * 9 for _ in rows]
-    for c in (0, 3, 6):
-        vals = [round(data[r][c][0], 1) for r in range(len(rows))]
-        best = max(vals)
+    for block, c in enumerate((0, 3, 6)):
+        vals = [data[r][c][0] for r in range(len(rows))]
+        best = max(vals + [soft_cap[block]])
         for r in range(len(rows)):
             if vals[r] == best:
                 bold[r][c] = True
@@ -482,17 +503,26 @@ def main():
     p.add_argument("--latex", action="store_true",
                    help="emit LaTeX table-body rows (numbers straight from data)")
     a = p.parse_args()
-    if a.latex:
-        {"t2": latex_t2, "t3": latex_t3, "t4": latex_t4, "t6": latex_idfold,
-         "t7": latex_t7, "t8": latex_t8}[a.table]()
-        return
-    fns = {"t3": table3, "t4": table4, "t6": table6, "t7": table7, "t5": table5,
-           "t8": table8}
+
+    # ``t5`` is the legacy diagnostic name for the headline table, now Table 2
+    # in the paper.  Keep both names as aliases so every advertised CLI choice
+    # works in both plain-text and LaTeX modes.
+    latex_fns = {"t2": latex_t2, "t3": latex_t3, "t4": latex_t4,
+                 "t5": latex_t2, "t6": latex_idfold, "t7": latex_t7,
+                 "t8": latex_t8}
+    plain_fns = {"t2": table5, "t3": table3, "t4": table4, "t5": table5,
+                 "t6": table6, "t7": table7, "t8": table8}
+
     if a.table == "all":
-        for fn in (table5, table4, table3, table7):
+        # Preserve the historical ``all`` set and order; LaTeX emits the
+        # corresponding paper-table renderers instead of indexing the map with
+        # the sentinel value ``all``.
+        fns = ((latex_t2, latex_t4, latex_t3, latex_t7) if a.latex else
+               (table5, table4, table3, table7))
+        for fn in fns:
             fn()
-    else:
-        fns[a.table]()
+        return
+    (latex_fns if a.latex else plain_fns)[a.table]()
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ if [ "$#" -eq 0 ]; then set -- 0 1 3 42 99; fi
 export CUDA_VISIBLE_DEVICES="$GPU"
 
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+PC=${POOL_CACHE_ROOT:-$FT/.cache}
 RES=extensions/puct_baseline/results
 LOG=extensions/puct_baseline/logs
 mkdir -p "$RES" "$LOG"

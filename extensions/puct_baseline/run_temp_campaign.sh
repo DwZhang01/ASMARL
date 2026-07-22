@@ -15,7 +15,7 @@ export PYTHONUNBUFFERED=1
 export CUDA_VISIBLE_DEVICES=0
 RES=extensions/puct_baseline/results
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+PC=${POOL_CACHE_ROOT:-$FT/.cache}
 
 ft () { # scale p e workers
     echo "[T-ft] $1 ${2}v${3} @256,512,1024 start $(date +%H:%M:%S)"

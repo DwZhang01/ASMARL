@@ -12,7 +12,7 @@ export CUDA_VISIBLE_DEVICES=4
 W=${1:-12}
 RES=extensions/puct_baseline/results
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+PC=${POOL_CACHE_ROOT:-$FT/.cache}
 
 echo "[stageG] phase 1: finaltest cells @512,1024"
 for scale in small medium large; do

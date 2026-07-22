@@ -1,8 +1,8 @@
-"""Evaluator for AS-MAT enc-dec + root-only PUCT-H.
+"""Evaluator for AS-MAT and AS-GNN + root-only PUCT-H.
 
-One AS-MAT forward supplies a mixed neural/SPD prior at each real root; all
-internal nodes use the unchanged heuristic PUCT-H model.  Results are written
-after every (city, mixture) cell and are resume-safe.
+A batched learned-policy root evaluation supplies a mixed neural/SPD prior at
+each real root; all internal nodes use the unchanged heuristic PUCT-H model.
+Results are written after every (city, mixture) cell and are resume-safe.
 """
 
 from __future__ import annotations
@@ -21,12 +21,18 @@ from experiments.real_networks.osm_traintest.eval_osm import pad_entries_to_k
 from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, report
 from extensions.agent_dist_only.env_wrap import make_anchor_free
 from extensions.encdec_aiayn.eval_aiayn import load_aiayn
+from extensions.gnn_pointer.eval_gnn import load_gnn
+from extensions.gnn_pointer.gnn_obs import build_gnn_obs
+from extensions.joint_all.eval_jointall import load_jointall
 from extensions.puct_baseline.env_adapter import (
     evaluate_strategy_masked,
     puct_pursuer_from_env,
 )
 from extensions.puct_baseline.fast_planner import FastMultiPUCTPursuer
 from extensions.puct_baseline.neural_root import make_neural_root_puct_strategy
+from extensions.puct_baseline.joint_neural_root import (
+    make_joint_neural_root_puct_strategy,
+)
 from extensions.puct_baseline.puct_multi import PUCTConfig
 
 
@@ -63,6 +69,10 @@ def main():
     p.add_argument("--root_temp", type=float, default=0.7)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--rng_base", type=int, default=12345)
+    p.add_argument(
+        "--matched_planner_rng", action="store_true",
+        help=("reuse the same per-city planner seed for every hyperparameter "
+              "cell; recommended for validation sweeps"))
     p.add_argument("--out", default=None)
     args = p.parse_args()
 
@@ -75,8 +85,11 @@ def main():
 
     with open(os.path.join(args.ckpt_dir, "config.json")) as f:
         cfg = json.load(f)
-    if cfg.get("variant") != "encdec_aiayn":
-        p.error("root-prior evaluator currently requires an encdec_aiayn checkpoint")
+    variant = cfg.get("variant")
+    if variant not in ("encdec_aiayn", "gnn_pointer", "joint_all"):
+        p.error(
+            "root-prior evaluator requires encdec_aiayn, gnn_pointer, "
+            "or joint_all")
     n_pursuers = (cfg["n_pursuers"] if args.n_pursuers is None
                   else args.n_pursuers)
     n_evaders = (cfg["n_evaders"] if args.n_evaders is None
@@ -130,35 +143,91 @@ def main():
         init_pool, K, cfg, n_pursuers=n_pursuers,
         n_evaders=n_evaders, n_envs=args.n_episodes,
         test_entries=test_entries, device=device)
-    make_anchor_free(env, zero_type=cfg.get("zero_type", False),
-                     zero_nearby=cfg.get("zero_nearby", False))
-    model, _ = load_aiayn(args.ckpt_dir, env, device)
+    if variant == "encdec_aiayn":
+        if cfg.get("anchor_free"):
+            make_anchor_free(env, zero_type=cfg.get("zero_type", False),
+                             zero_nearby=cfg.get("zero_nearby", False))
+        model, _ = load_aiayn(args.ckpt_dir, env, device)
+
+        def network_probs_fn(obs):
+            _value, _logits, probs = model(**obs)
+            return probs
+    elif variant == "gnn_pointer":
+        model, _ = load_gnn(args.ckpt_dir, env, device)
+
+        def network_probs_fn(_obs):
+            gobs = build_gnn_obs(
+                env, strip_anchor=cfg.get("anchor_free", False))
+            # Separate-critic AS-GNN should not evaluate its unused critic at
+            # deployment.  The shared-trunk class exposes _forward instead.
+            if hasattr(model, "_logits"):
+                logits = model._logits(gobs)
+            else:
+                _h, _value, logits = model._forward(gobs)
+            return torch.softmax(logits, dim=-1)
+    else:
+        if cfg.get("features", "agent_dist_only") != "agent_dist_only":
+            p.error("the joint root adapter currently requires relative agent_dist_only features")
+        if not cfg.get("ar"):
+            p.error("the joint root adapter requires an autoregressive joint checkpoint")
+        make_anchor_free(env)
+        # Keep checkpoint-shaped sinusoidal buffers when evaluating a new team
+        # composition.  The zero-ID headline model does not consume this table,
+        # but strict state loading must still preserve its trained shape.
+        trained_max_agents = cfg["n_pursuers"] + cfg["n_evaders"] + 16
+        model, _ = load_jointall(
+            args.ckpt_dir, env, device, max_agents=trained_max_agents)
+        network_probs_fn = None
 
     methods = [(w, nt, _tag(w, nt)) for nt in ntemps for w in weights]
+    algorithm = {
+        "encdec_aiayn": "AS-MAT enc-dec root prior + internal SPD PUCT-H",
+        "gnn_pointer": "AS-GNN root prior + internal SPD PUCT-H",
+        "joint_all": "AS-MAT joint AR root prior + internal SPD PUCT-H",
+    }[variant]
     protocol = {
-        "algorithm": "AS-MAT enc-dec root prior + internal SPD PUCT-H",
+        "algorithm": algorithm,
         "ckpt_dir": args.ckpt_dir, "dataset": args.dataset,
+        # ``dataset`` is the built-in selector; an explicit directory takes
+        # precedence and must be recorded so final-test artifacts cannot be
+        # mistaken for the default held-out pool.
+        "dataset_dir": (os.path.abspath(args.dataset_dir)
+                        if args.dataset_dir else None),
         "n_episodes": args.n_episodes, "n_pursuers": n_pursuers,
         "n_evaders": n_evaders, "max_steps": cfg["max_steps"],
         "sims": args.sims, "max_joint": 64,
         "root_select": "temp", "root_temp": args.root_temp,
         "lambdas": weights, "neural_temps": ntemps,
         "rng_base": args.rng_base, "planner_seed": args.seed,
+        "matched_planner_rng": args.matched_planner_rng,
         "critic": None, "internal_prior": "SPD",
     }
     suffix = "" if args.dataset == "heldout" else f"_{args.dataset}"
     if (n_pursuers, n_evaders) != (cfg["n_pursuers"], cfg["n_evaders"]):
         suffix += f"_{n_pursuers}v{n_evaders}"
+    family = {
+        "encdec_aiayn": "neural_root",
+        "gnn_pointer": "gnn_root",
+        "joint_all": "joint_root",
+    }[variant]
     out = args.out or os.path.join(
-        "extensions/puct_baseline/results",
-        f"neural_root{suffix}_s{args.sims}.json")
+        "extensions/puct_baseline/results", f"{family}{suffix}_s{args.sims}.json")
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     blob = {"protocol": protocol, "cells": {}}
     if os.path.exists(out):
         try:
             old = json.load(open(out))
-            if old.get("protocol") == protocol:
+            old_protocol = old.get("protocol")
+            # Backward-compatible resume for artifacts written before the
+            # explicit dataset directory was recorded.  Upgrade metadata in
+            # memory without discarding already completed cities.
+            legacy_protocol = {
+                key: value for key, value in protocol.items()
+                if key != "dataset_dir"
+            }
+            if old_protocol in (protocol, legacy_protocol):
                 blob = old
+                blob["protocol"] = protocol
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -173,7 +242,8 @@ def main():
                 continue
             pcfg = PUCTConfig(
                 n_sims=args.sims, max_joint=64,
-                seed=(args.seed * 1_000_003 + gi * 1009 + mi * 97
+                seed=(args.seed * 1_000_003 + gi * 1009
+                      + (0 if args.matched_planner_rng else mi * 97)
                       + args.sims) % (2**31 - 1))
             ref = puct_pursuer_from_env(env, pcfg)
             g = ref.game
@@ -181,9 +251,15 @@ def main():
                 g.padded_adj, g.valid_mask, g.D, g.T, g.r, pcfg,
                 g.avoid_pendant, g.in_2core, g.dist_to_2core,
                 select="temp", root_temp=args.root_temp)
-            fn, timing = make_neural_root_puct_strategy(
-                env, policy, model, neural_weight=weight,
-                neural_temperature=ntemp)
+            if variant == "joint_all":
+                fn, timing = make_joint_neural_root_puct_strategy(
+                    env, policy, model, neural_weight=weight,
+                    neural_temperature=ntemp)
+            else:
+                fn, timing = make_neural_root_puct_strategy(
+                    env, policy, model, neural_weight=weight,
+                    neural_temperature=ntemp,
+                    network_probs_fn=network_probs_fn)
             env._rng.manual_seed(args.rng_base + gi)
             t0 = time.time()
             stats = evaluate_strategy_masked(env, fn, cfg["max_steps"])

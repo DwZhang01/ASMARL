@@ -26,7 +26,7 @@ from extensions.agent_dist_only.eval_adonly import run_eval_adonly
 from extensions.joint_all.model import JointAllModel
 
 
-def load_jointall(ckpt_dir, env, device):
+def load_jointall(ckpt_dir, env, device, *, max_agents=None):
     with open(os.path.join(ckpt_dir, "config.json")) as f:
         cfg = json.load(f)
     if cfg.get("separate_critic"):
@@ -39,7 +39,8 @@ def load_jointall(ckpt_dir, env, device):
     use_agent_dist = cfg.get("features", "agent_dist_only") == "agent_dist_only"
     model = _Cls(
         d_anchor=env.d_anchor, d_model=cfg["d_model"], n_heads=cfg["n_heads"],
-        n_layers=cfg["n_layers"], max_agents=env.n_agents + 16,
+        n_layers=cfg["n_layers"],
+        max_agents=(env.n_agents + 16 if max_agents is None else max_agents),
         agent_dist_features=use_agent_dist,
         zero_occupant_id=cfg.get("zero_occupant_id", False),
         zero_agent_id=cfg.get("zero_agent_id", False),

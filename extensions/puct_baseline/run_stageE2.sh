@@ -9,7 +9,7 @@ export CUDA_VISIBLE_DEVICES=4
 W=${1:-8}
 RES=extensions/puct_baseline/results
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+PC=${POOL_CACHE_ROOT:-$FT/.cache}
 
 run () {
     echo "[stageE2] large ${1}v${2} (paired)"

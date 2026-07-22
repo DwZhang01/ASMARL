@@ -5,7 +5,7 @@
 # row for tab:osm-large-transfer, parallel to the ASMAT anchor-only collapse row.
 # Flee opponent: deterministic 2-core greedy flee (env default, avoid_pendant on).
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../.."
 export PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=2
 d="checkpoints/osm_gnn_s0"
 echo "=== anchor-only GNN s0 Medium (dataset large) $(date '+%T') ==="

@@ -10,7 +10,7 @@ export CUDA_VISIBLE_DEVICES=${GPU:-0}
 
 RES=extensions/puct_baseline/results
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+PC=${POOL_CACHE_ROOT:-$FT/.cache}
 
 run_tier() { # scale workers
   local scale=$1 workers=$2

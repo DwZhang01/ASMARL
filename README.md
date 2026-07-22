@@ -187,7 +187,7 @@ conda activate gpe_mat
 pip install -r requirements.txt
 ```
 
-Core dependencies are PyTorch, NumPy, SciPy, NetworkX, Matplotlib, and Pillow. Building the OSM
+Core dependencies are PyTorch, NumPy, SciPy, NetworkX, Numba, Matplotlib, and Pillow. Building the OSM
 corpus additionally requires `osmnx`; the exact flexible-job-shop reference requires the optional
 `ortools` package.
 
@@ -220,7 +220,11 @@ pytest -q \
   extensions/dynagraph/test_dynagraph.py \
   extensions/lifelong_pe/test_lifelong.py \
   extensions/exit_game/test_exit_env.py \
-  extensions/puct_baseline/test_puct_multi.py
+  extensions/puct_baseline/test_puct_multi.py \
+  extensions/puct_baseline/test_neural_root.py \
+  extensions/puct_baseline/test_joint_neural_root.py \
+  extensions/puct_baseline/test_soft_spd.py \
+  extensions/puct_baseline/test_soft_anchor.py
 ```
 
 ## Reproducing the paper

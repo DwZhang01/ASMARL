@@ -1,4 +1,4 @@
-"""AS-MAT enc-dec prior at the real root of heuristic PUCT-H.
+"""Learned-policy prior at the real root of heuristic PUCT-H.
 
 The learned policy is evaluated once per real environment step, in its normal
 batched form.  Its factorized per-pursuer probabilities are geometrically
@@ -26,7 +26,7 @@ from extensions.puct_baseline.puct_multi import (
 
 
 class MixedNeuralRootPrior:
-    """Build a top-M joint prior from AS-MAT and SPD per-agent policies."""
+    """Build a top-M joint prior from factorized learned and SPD policies."""
 
     def __init__(self, padded_adj, valid_mask, D, *, beta_p: float = 1.0,
                  max_joint: int = 64, prior_floor: float = 0.05,
@@ -92,11 +92,22 @@ class MixedNeuralRootPrior:
         return np.asarray(joints, dtype=np.int64), np.asarray(prior, dtype=np.float64)
 
 
-def make_neural_root_puct_strategy(env, policy, model, *,
+def make_neural_root_puct_strategy(env, policy, model=None, *,
                                    neural_weight: float = 0.5,
-                                   neural_temperature: float = 1.0):
-    """Batched AS-MAT forward + per-env root-guided PUCT planning closure."""
-    if hasattr(model, "bind_env"):
+                                   neural_temperature: float = 1.0,
+                                   network_probs_fn=None):
+    """Batched learned-policy forward plus root-guided PUCT planning.
+
+    ``network_probs_fn`` is the small adapter boundary between the search and
+    a policy family.  It receives the environment observation and must return
+    action probabilities shaped ``(B, n_p, A)`` or ``(B*n_p, A)`` in the
+    environment's padded action-slot order.  The default preserves the
+    original AS-MAT call path.  AS-GNN supplies an adapter that builds its
+    graph observation and evaluates only the actor trunk.
+    """
+    if model is None and network_probs_fn is None:
+        raise ValueError("model or network_probs_fn is required")
+    if model is not None and hasattr(model, "bind_env"):
         model.bind_env(env)
     B, n_p = env.n_envs, env.n_pursuers
     builder = MixedNeuralRootPrior(
@@ -111,10 +122,18 @@ def make_neural_root_puct_strategy(env, policy, model, *,
     def fn(obs, active=None):
         t_net = time.perf_counter()
         with torch.no_grad():
-            _value, _logits, action_probs = model(**obs)
+            if network_probs_fn is None:
+                _value, _logits, action_probs = model(**obs)
+            else:
+                action_probs = network_probs_fn(obs)
         timing["network_s"] += time.perf_counter() - t_net
         timing["network_forwards"] += 1
-        probs = action_probs.view(B, n_p, -1).detach().cpu().numpy()
+        if action_probs.ndim not in (2, 3):
+            raise ValueError(
+                "network_probs_fn must return (B*n_p,A) or (B,n_p,A), "
+                f"got {tuple(action_probs.shape)}")
+        probs_t = action_probs.view(B, n_p, -1)
+        probs = probs_t.detach().cpu().numpy()
 
         actions = torch.zeros(B, n_p, dtype=torch.long)
         p_pos = env.pursuer_pos.detach().cpu().numpy()
