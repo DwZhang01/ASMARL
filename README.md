@@ -7,7 +7,8 @@
   <a href="#visual-generalization">Gallery</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#paper-extensions">Extensions</a> ·
-  <a href="#reproducing-the-paper">Reproduction</a>
+  <a href="#reproducing-the-paper">Reproduction</a> ·
+  <a href="#data-and-reproducibility">Artifacts</a>
 </p>
 
 <p align="center">
@@ -317,7 +318,7 @@ demonstrate interface reuse; they are not presented as state-of-the-art benchmar
 ## Repository map
 
 ```text
-ASMAT/
+ASMARL/
 ├── graph_pe_env.py            # Vectorized graph pursuit-evasion environment
 ├── mat_score.py               # Core action-scoring models, including adopted enc-dec
 ├── ppo_trainer.py             # PPO, GAE, rollout buffers, checkpointing
@@ -348,15 +349,32 @@ ASMAT/
 
 The repository includes the OSM Small training/validation corpus and the Small, Medium, and Large
 final-test corpora used by the evaluation scripts. City-level splits prevent tiles of a test city
-from leaking into training. Checkpoints, all-pairs-distance caches, logs, and per-run evaluation
-dumps are intentionally excluded.
+from leaking into training. The 15 adopted five-seed checkpoints are distributed through the
+[`paper-artifacts-v1` release](https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v1)
+instead of Git history. All-pairs-distance caches, logs, and per-run evaluation dumps remain
+excluded because they are regenerable.
+
+```bash
+# Download and verify the adopted checkpoints.
+curl -L -O https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v1/asmarl-paper-checkpoints-v1.tar.gz
+curl -L -O https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v1/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf asmarl-paper-checkpoints-v1.tar.gz
+```
+
+Extraction at the repository root creates the checkpoint paths used by the commands above. A
+second release asset packages the already-committed final-test JSON graphs for convenient bulk
+download. See [`docs/ARTIFACTS.md`](docs/ARTIFACTS.md) for contents, licenses, checksums, and the
+reproducible packaging command.
 
 The largest 20k–100k-vertex networks used for additional 50v50 demonstrations are distributed as
 release assets and can be regenerated with
 [`experiments/real_networks/osm_mega/build_mega.py`](experiments/real_networks/osm_mega/build_mega.py).
 Road-network data are derived from OpenStreetMap and are shared under the Open Database License;
-see [the dataset documentation](experiments/real_networks/dataset/README.md) for construction,
-statistics, and attribution.
+see [the dataset documentation](experiments/real_networks/dataset/README.md) and
+[`docs/OSM_DATA_LICENSE.md`](docs/OSM_DATA_LICENSE.md) for construction, statistics, and
+attribution. The released model documentation also attributes OpenStreetMap as the training-data
+source.
 
 ## Citation
 
