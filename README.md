@@ -162,26 +162,27 @@ team-size gallery with [`render_gnn_gifs.py`](experiments/real_networks/render_g
 
 ## How action scoring works
 
-For pursuer $i$, the environment constructs
-$\mathcal{A}_i(s)=\{s_i\}\cup\mathcal{N}(s_i)$. Every candidate is represented in the same
+For pursuer $`i`$, the environment constructs
+$`\mathcal{A}_i(s)=\{s_i\}\cup\mathcal{N}(s_i)`$. Every candidate is represented in the same
 fixed-width vertex feature space as an agent vertex, while its conditioning follows the selected
-backbone. Let $\xi_i=o_i$ for parallel enc-dec and AS-GNN policies, and
-$\xi_i=(o_i,a_{1:i-1})$ for autoregressive joint AS-MAT. A shared row-wise scoring map produces
+backbone. Let $`\xi_i=o_i`$ for parallel enc-dec and AS-GNN policies, and
+$`\xi_i=(o_i,a_{1:i-1})`$ for autoregressive joint AS-MAT. A shared row-wise scoring map produces
 one logit per candidate:
 
-$$
+```math
+\begin{aligned}
 \mathbf{z}_i
-=g_\theta\!\left(\mathbf{H}^{a}_{[\mathcal{A}_i(s)]}\right),
-\qquad
-\pi_\theta(a_i=u_j\mid\xi_i)
-=\mathrm{softmax}(\mathbf{z}_i)_j .
-$$
+&= g_\theta\left(\mathbf{H}^{a}_{[\mathcal{A}_i(s)]}\right), \\
+\pi_\theta(a_i=u_j \mid \xi_i)
+&= \mathrm{softmax}(\mathbf{z}_i)_j .
+\end{aligned}
+```
 
-Here $u_j$ is the $j$-th legal candidate and padded entries receive $-\infty$ logits before the
-softmax. Transformer action tokens remove the deciding pursuer from the proximity flag, whereas
-AS-GNN reads candidates from one pursuer-agnostic node map that includes all pursuers. Neither
-choice adds a feature channel or node ID. This separates *what an action means* from *where it
-appears in a padded tensor*, allowing the actor to score variable candidate sets.
+Here $`u_j`$ is the $`j`$-th legal candidate and padded entries receive $`-\infty`$ logits before
+the softmax. Transformer action tokens remove the deciding pursuer from the proximity flag,
+whereas AS-GNN reads candidates from one pursuer-agnostic node map that includes all pursuers.
+Neither choice adds a feature channel or node ID. This separates *what an action means* from
+*where it appears in a padded tensor*, allowing the actor to score variable candidate sets.
 
 <p align="center">
   <img src="assets/fig_architecture.png" width="98%" alt="ASMARL action-scoring and PPO pipeline">
