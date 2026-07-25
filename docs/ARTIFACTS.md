@@ -1,15 +1,17 @@
 # Paper artifacts
 
-The `paper-artifacts-v1` GitHub release contains the adopted model weights and
-a convenience archive of the final-test OSM graphs. Large, regenerable tensor
-caches are deliberately excluded.
+The `paper-artifacts-v2` GitHub release contains the adopted headline model
+weights, the anchor-feature AS-GNN configuration-study weights, and a
+convenience archive of the final-test OSM graphs. Large, regenerable tensor
+caches are deliberately excluded. The v1 release remains available as an
+immutable record of the original 15-checkpoint bundle.
 
 ## Release assets
 
 | Asset | Contents | Extract at |
 |---|---|---|
-| `asmarl-paper-checkpoints-v1.tar.gz` | Five seeds each of AS-MAT (enc-dec), AS-MAT (joint), and AS-GNN | repository root |
-| `asmarl-osm-finaltest-v1.tar.gz` | Small, Medium, and Large final-test manifests and adjacency JSON files | repository root |
+| `asmarl-paper-checkpoints-v2.tar.gz` | Five seeds each of three relative-feature headline models plus anchor-feature AS-GNN | repository root |
+| `asmarl-osm-finaltest-v2.tar.gz` | Small, Medium, and Large final-test manifests and adjacency JSON files | repository root |
 | `SHA256SUMS` | SHA-256 digests for both archives | download directory |
 
 The graph archive duplicates data committed under
@@ -22,9 +24,9 @@ probe JSON left in a working tree is excluded.
 ## Download and verify
 
 ```bash
-base=https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v1
-curl -L -O "$base/asmarl-paper-checkpoints-v1.tar.gz"
-curl -L -O "$base/asmarl-osm-finaltest-v1.tar.gz"  # optional convenience copy
+base=https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v2
+curl -L -O "$base/asmarl-paper-checkpoints-v2.tar.gz"
+curl -L -O "$base/asmarl-osm-finaltest-v2.tar.gz"  # optional convenience copy
 curl -L -O "$base/SHA256SUMS"
 sha256sum --check SHA256SUMS
 ```
@@ -32,7 +34,7 @@ sha256sum --check SHA256SUMS
 Extract the checkpoint archive from the ASMARL repository root:
 
 ```bash
-tar -xzf asmarl-paper-checkpoints-v1.tar.gz
+tar -xzf asmarl-paper-checkpoints-v2.tar.gz
 ```
 
 This creates:
@@ -41,7 +43,8 @@ This creates:
 checkpoints/
 ├── osm_aiayn_rel_noid_s{0,1,3,42,99}/
 ├── osm_jointall_ar_sepcrit_noid_s{0,1,3,42,99}/
-└── osm_gnn_af_sepcrit_mb2048_s{0,1,3,42,99}/
+├── osm_gnn_af_sepcrit_mb2048_s{0,1,3,42,99}/
+└── osm_gnn_sepcrit_mb2048_s{0,1,3,42,99}/
 ```
 
 Each directory contains exactly `config.json` and `ckpt_final.pt`. The
@@ -57,12 +60,13 @@ at a directory containing the private training outputs:
 python tools/package_paper_artifacts.py \
   --repo-root . \
   --checkpoint-root /path/to/training-repo/checkpoints \
-  --output-dir /path/to/release/paper-artifacts-v1 \
-  --version v1
+  --output-dir /path/to/release/paper-artifacts-v2 \
+  --version v2
 ```
 
-It validates all three graph manifests and all 15 `(family, seed)` checkpoint
-configurations before writing deterministic gzip-compressed tar archives.
+It validates all three graph manifests and all 20 `(configuration, seed)`
+checkpoint combinations, including each configuration's feature frame and
+critic sharing mode, before writing deterministic gzip-compressed tar archives.
 Running the command twice over identical inputs produces identical SHA-256
 digests.
 

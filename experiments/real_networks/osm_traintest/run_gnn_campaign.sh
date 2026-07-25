@@ -9,6 +9,8 @@
 #   af        -> osm_gnn_af          : tab:feature-frame "rel"
 #   agentdist -> osm_gnn_agentdist   : tab:feature-frame "both"
 #   gnn       -> osm_gnn             : tab:feature-frame "abs" + tab:osm-ablation
+#   gnn-sepcrit -> osm_gnn_sepcrit   : absolute-feature AS-GNN with the
+#                                      headline separate actor/critic trunks
 # Only --minibatch_size differs from each family's published recipe.
 # Opponent: deterministic 2-core greedy flee, avoid_pendant on (env default).
 #
@@ -17,7 +19,8 @@
 # Resume-safe: a seed with ckpt_final.pt is skipped; an interrupted seed resumes
 # from its rolling ckpt_step (auto-removed once ckpt_final is written).
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+cd "$REPO_ROOT"
 export PYTHONUNBUFFERED=1
 
 GPU=$1; shift
@@ -32,6 +35,7 @@ flags_for() { case "$1" in
   af)        echo "--anchor_free --agent_dist_features" ;;
   agentdist) echo "--agent_dist_features" ;;
   gnn)       echo "" ;;
+  gnn-sepcrit) echo "--separate_critic" ;;
   *)         echo "__BAD__" ;;
 esac ; }
 prefix_for() { case "$1" in
@@ -39,6 +43,7 @@ prefix_for() { case "$1" in
   af)        echo "osm_gnn_af_mb${MB}" ;;
   agentdist) echo "osm_gnn_agentdist_mb${MB}" ;;
   gnn)       echo "osm_gnn_mb${MB}" ;;
+  gnn-sepcrit) echo "osm_gnn_sepcrit_mb${MB}" ;;
 esac ; }
 
 echo "[campaign] GPU=$GPU families: $* | start $(date -Is)"

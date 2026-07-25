@@ -17,9 +17,42 @@ from pathlib import Path
 SCALES = ("small", "medium", "large")
 SEEDS = (0, 1, 3, 42, 99)
 CHECKPOINT_FAMILIES = (
-    ("osm_aiayn_rel_noid_s", "encdec_aiayn"),
-    ("osm_jointall_ar_sepcrit_noid_s", "joint_all"),
-    ("osm_gnn_af_sepcrit_mb2048_s", "gnn_pointer"),
+    (
+        "osm_aiayn_rel_noid_s",
+        "encdec_aiayn",
+        "relative",
+        {"anchor_free": True, "agent_dist_features": True},
+    ),
+    (
+        "osm_jointall_ar_sepcrit_noid_s",
+        "joint_all",
+        "relative",
+        {
+            "anchor_free": True,
+            "agent_dist_features": True,
+            "separate_critic": True,
+        },
+    ),
+    (
+        "osm_gnn_af_sepcrit_mb2048_s",
+        "gnn_pointer",
+        "relative",
+        {
+            "anchor_free": True,
+            "agent_dist_features": True,
+            "separate_critic": True,
+        },
+    ),
+    (
+        "osm_gnn_sepcrit_mb2048_s",
+        "gnn_pointer",
+        "absolute_anchor",
+        {
+            "anchor_free": False,
+            "agent_dist_features": False,
+            "separate_critic": True,
+        },
+    ),
 )
 
 
@@ -126,7 +159,7 @@ def _stage_osm_data(repo: Path, staging: Path) -> None:
 
 def _stage_checkpoints(repo: Path, checkpoint_root: Path, staging: Path) -> None:
     contents = []
-    for prefix, expected_variant in CHECKPOINT_FAMILIES:
+    for prefix, expected_variant, feature_frame, expected_config in CHECKPOINT_FAMILIES:
         for seed in SEEDS:
             dirname = f"{prefix}{seed}"
             source = checkpoint_root / dirname
@@ -145,6 +178,12 @@ def _stage_checkpoints(repo: Path, checkpoint_root: Path, staging: Path) -> None
                 raise ValueError(
                     f"{dirname}: config seed {config.get('seed')!r} != {seed}"
                 )
+            for key, expected in expected_config.items():
+                if config.get(key) is not expected:
+                    raise ValueError(
+                        f"{dirname}: expected {key}={expected!r}, "
+                        f"found {config.get(key)!r}"
+                    )
             destination = staging / "checkpoints" / dirname
             _copy(config_path, destination / "config.json")
             _copy(weights_path, destination / "ckpt_final.pt")
@@ -152,6 +191,7 @@ def _stage_checkpoints(repo: Path, checkpoint_root: Path, staging: Path) -> None
                 {
                     "directory": dirname,
                     "variant": expected_variant,
+                    "feature_frame": feature_frame,
                     "seed": seed,
                     "n_params": config.get("n_params"),
                     "weights_bytes": weights_path.stat().st_size,
@@ -183,7 +223,12 @@ def main() -> None:
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--checkpoint-root", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--version", default="v1")
+    parser.add_argument(
+        "--version",
+        default="v2",
+        choices=("v2",),
+        help="artifact schema version (use the v1 Git tag to rebuild v1)",
+    )
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
@@ -214,7 +259,10 @@ def main() -> None:
         for path in sorted((checkpoint_archive, data_archive), key=lambda p: p.name)
     ]
     _write_text(checksums, "\n".join(checksum_rows) + "\n")
-    _copy(repo / "docs/PAPER_ARTIFACTS_V1_RELEASE_NOTES.md", release_notes)
+    notes_source = (
+        repo / "docs" / f"PAPER_ARTIFACTS_{args.version.upper()}_RELEASE_NOTES.md"
+    )
+    _copy(notes_source, release_notes)
 
     for path in (checkpoint_archive, data_archive, checksums, release_notes):
         print(f"{path.name}: {path.stat().st_size} bytes")

@@ -93,7 +93,8 @@ def table3():
             ("AS-MAT (sequential)", "t3_mat_s{sd}_small.json", SEEDS),
             ("AS-MAT (joint, anchor)", "t3_jointabs_s{sd}_small.json", SEEDS),
             ("Masked MAPPO", "t3_mappo_s{sd}_small.json", SEEDS),
-            ("AS-GNN (absolute)", "t3_gnnabs_s{sd}_small.json", SEEDS)]
+            ("AS-GNN (absolute, separate critic)",
+             "t3_gnnabs_sepcrit_s{sd}_small.json", SEEDS)]
     abls = [("w/o cross-attention", "t3_noca_s{sd}_small.json", SEEDS3),
             ("w/o agent-ID", "t3_noid_s{sd}_small.json", SEEDS3),
             ("w/o stay", "t3_nostay_s{sd}_small.json", SEEDS3),
@@ -258,12 +259,8 @@ def _texrow_baseline_abl(label, path, strat):
 def latex_t3():
     print("% ---- fresh component study (tab:osm-ablation) auto-emitted by aggregate_fresh --table t3 --latex ----")
     comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
-    # Row order and names mirror tab:osm-large-transfer (Table 2) so the two
-    # tables read method-for-method: AS-GNN / AS-MAT (enc-dec) / AS-MAT (joint),
-    # then the Table-4-only Masked MAPPO necessity baseline. The enc-dec
-    # sequential decode-order variant has no Table-2 counterpart; its row
-    # ("AS-MAT (enc-dec, sequential)", "t3_mat_s{sd}_small.json") moved to the
-    # supplement's sequential-decoder block.
+    # Row order and names mirror the paper's selected Table 4.  Architectural
+    # variants and classical baselines remain in the supplementary analyses.
     # enc-dec instance row = AIAYN layout (t3_asmat_aiayn_* = copies of
     # extensions/encdec_aiayn ft_aiayn_abs_*); the architectural-ablation block
     # below stays anchored to the previous two-stage layout and therefore gets
@@ -278,11 +275,11 @@ def latex_t3():
     # switch JOINT_NOID_SEEDS to SEEDS); the with-ID recipe (t3_jointabs)
     # is demoted to the "+ agent-ID enc. (joint)" variant row below.
     JOINT_NOID_SEEDS = SEEDS  # s42/s99 landed 2026-07-17; full five seeds
-    core = [("AS-GNN", "t3_gnnabs_s{sd}_small.json", SEEDS),
+    core = [("AS-GNN", "t3_gnnabs_sepcrit_s{sd}_small.json", SEEDS),
             ("AS-MAT (enc-dec)", "t3_absmin_s{sd}_small.json", SEEDS),
-            ("AS-MAT (joint)", "t3_jointabs_noid_s{sd}_small.json", JOINT_NOID_SEEDS),
-            ("Masked MAPPO (slot MLP)", "t3_mappo_s{sd}_small.json", SEEDS)]
-    print("\\multicolumn{13}{@{}l}{\\emph{Anchor-feature backbone}}\\\\")
+            ("AS-MAT (joint)", "t3_jointabs_noid_s{sd}_small.json",
+             JOINT_NOID_SEEDS)]
+    print("\\multicolumn{13}{@{}l}{\\emph{Anchor-feature configurations}}\\\\")
     data = []
     for _, pat, sds in core:
         cells = []
@@ -291,25 +288,27 @@ def latex_t3():
             assert ms is not None, f"missing data for {pat} {comp}"
             cells.extend(ms)
         data.append(cells)
-    bold, ul = _rank_marks(data, len(core), 12, second=True)
+    # Rank learned configurations only.  Soft-Anchor is emitted below as an
+    # unranked analytic reference.
+    bold, ul = _rank_marks(data, len(core), 12)
     _emit_block([r[0] for r in core], data, bold, ul)
-    print("\\multicolumn{13}{@{}l}{\\emph{Classical baselines (no training)}}\\\\")
-    base = os.path.join(OUT, "ft_base_small.json")
-    for s in ("Hungarian", "Greedy", "Random"):
-        _texrow_baseline_abl(s if s != "Greedy" else "Greedy-SPD", base, s)
     print("\\midrule")
-    print("\\multicolumn{13}{@{}l}{\\emph{Component variants of the AS-MAT (enc-dec) instance above}}\\\\")
-    # 2026-07-16: the instance IS the minimal absolute config (no agent-ID,
-    # r=0). The first three rows RESTORE the two optional components (each on
-    # the AIAYN base, 3 seeds; the third is the naive uniform recipe at 5
-    # seeds); the last REMOVES the one essential component (local occupancy),
-    # measured from the full recipe but empirically floors from any config.
-    # Cross-attention / stay-action variants live in the supplement seq block.
-    _texrow_ablation("\\quad $+$ agent-ID enc.\\", "t3_nor_aiayn_s{sd}_small.json", SEEDS3)
-    _texrow_ablation("\\quad $+$ observation radius", "t3_noid_aiayn_s{sd}_small.json", SEEDS3)
-    _texrow_ablation("\\quad $+$ agent-ID and obs.\\ radius", "t3_asmat_aiayn_s{sd}_small.json", SEEDS)
-    _texrow_ablation("\\quad $+$ agent-ID enc.\\ (joint)", "t3_jointabs_s{sd}_small.json", SEEDS)
-    _texrow_ablation("\\quad w/o local occupancy", "t3_noocc_aiayn_s{sd}_small.json", SEEDS3)
+    print("\\multicolumn{13}{@{}l}{\\emph{Non-learned, information-matched reference}}\\\\")
+    anchor_path = os.path.join(
+        REPO, "extensions", "puct_baseline", "results",
+        "soft_anchor_grid_summary.json")
+    with open(anchor_path) as f:
+        anchor = json.load(f)["small"]
+    anchor_data = []
+    for comp in ("3v5", "5v5", "3v7", "3v1"):
+        cell = anchor[comp]
+        anchor_data.extend([
+            (cell["cap"]["mean"], cell["cap"]["std"]),
+            (cell["frac"]["mean"], cell["frac"]["std"]),
+            (cell["len"]["mean"], cell["len"]["std"]),
+        ])
+    _emit_block(
+        ["Soft-Anchor"], [anchor_data], [[False] * 12], [[False] * 12])
 
 
 def latex_t4():
@@ -320,11 +319,11 @@ def latex_t4():
         sm, _ = _agg(f"t4_{var}_s{{sd}}_small.json", "base_3v5", SEEDS)
         lg, _ = _agg(f"t4_{var}_s{{sd}}_large.json", "base_3v5", SEEDS)
         assert sm is not None and lg is not None, f"missing t4 data for {var}"
-        # column layout: Small Cap, Small Len, Large Cap, Large Frac
-        data.append([sm[0], sm[2], lg[0], lg[1]])
-    # rank per column; metric cycle differs from Cap/Frac/Len, mark manually
-    bold = [[False] * 4 for _ in rows]
-    for c, is_len in ((0, False), (1, True), (2, False), (3, False)):
+        # column layout: Small Cap/Frac/Len, Large Cap/Frac/Len
+        data.append([sm[0], sm[1], sm[2], lg[0], lg[1], lg[2]])
+    bold = [[False] * 6 for _ in rows]
+    for c in range(6):
+        is_len = c in (2, 5)
         vals = [round(data[r][c][0], 0 if is_len else 1) for r in range(len(rows))]
         order = sorted(set(vals), reverse=not is_len)
         if len(order) == 1:
@@ -332,17 +331,41 @@ def latex_t4():
         for r in range(len(rows)):
             if vals[r] == order[0]:
                 bold[r][c] = True
-    # Table caption resolves a displayed Small-Cap tie by the corresponding
-    # Small episode length rather than bolding every rounded tie.
-    cap_ties = [r for r in range(len(rows)) if bold[r][0]]
-    if len(cap_ties) > 1:
-        best_len = min(round(data[r][1][0]) for r in cap_ties)
-        for r in cap_ties:
-            bold[r][0] = round(data[r][1][0]) == best_len
+    # Resolve displayed rate ties by the corresponding scale's episode length.
+    for c, len_col in ((0, 2), (1, 2), (3, 5), (4, 5)):
+        ties = [r for r in range(len(rows)) if bold[r][c]]
+        if len(ties) > 1:
+            best_len = min(round(data[r][len_col][0]) for r in ties)
+            for r in ties:
+                bold[r][c] = round(data[r][len_col][0]) == best_len
     for r, (lbl, _) in enumerate(rows):
-        cells = " & ".join(_fmt(data[r][c], bold=bold[r][c], len_int=(c == 1))
-                           for c in range(4))
+        cells = " & ".join(_fmt(data[r][c], bold=bold[r][c],
+                                len_int=(c in (2, 5))) for c in range(6))
         print(f"        {lbl} & {cells} \\\\")
+
+
+def table_notrunk():
+    print("=" * 70 + "\nBACKBONE-FREE CONTROL (fresh final test)")
+    comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
+    for scale in ("small", "medium", "large"):
+        _row(scale.capitalize(), f"ft_mlpscorer_s{{sd}}_{scale}.json",
+             comps, SEEDS)
+
+
+def latex_notrunk():
+    print("% ---- backbone-free control (tab:notrunk) auto-emitted by aggregate_fresh --table notrunk --latex ----")
+    comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
+    labels = {"small": "Small", "medium": "Medium", "large": "Large"}
+    for scale in ("small", "medium", "large"):
+        cells = []
+        for comp in comps:
+            ms, _ = _agg(f"ft_mlpscorer_s{{sd}}_{scale}.json", comp, SEEDS)
+            assert ms is not None, f"missing backbone-free data for {scale} {comp}"
+            cells.extend(ms)
+        rendered = " & ".join(
+            _fmt(c, len_int=(i % 3 == 2)) for i, c in enumerate(cells)
+        )
+        print(f"        {labels[scale]} & {rendered} \\\\")
 
 
 def latex_t7():
@@ -368,22 +391,11 @@ def latex_t7():
             assert ms is not None, f"missing t7 data for {pat} {comp}"
             cells.extend(ms)
         data.append(cells)
-    # Bold best Cap per composition, including the separately emitted
-    # Factorized Soft-SPD row in the paper table.
-    with open(os.path.join(
-            REPO, "extensions", "puct_baseline", "results",
-            "factorized_soft_spd_large_teams_summary.json")) as f:
-        soft = json.load(f)["teams"]
-    soft_cap = [soft[x]["summary"]["cap"]["mean"]
-                for x in ("10v10", "20v20", "50v50")]
-    bold = [[False] * 9 for _ in rows]
-    for block, c in enumerate((0, 3, 6)):
-        vals = [data[r][c][0] for r in range(len(rows))]
-        best = max(vals + [soft_cap[block]])
-        for r in range(len(rows)):
-            if vals[r] == best:
-                bold[r][c] = True
-    _emit_block([r[0] for r in rows], data, bold, [[False] * 9 for _ in rows])
+    # Bold the best mean in every metric among learned rows only.  The
+    # separately emitted Factorized Soft-SPD row is a non-learned reference
+    # and remains unranked.
+    bold, ul = _rank_marks(data, len(rows), 9)
+    _emit_block([r[0] for r in rows], data, bold, ul)
     base = os.path.join(OUT, "t7_base.json")
     print("        \\midrule")
     for s in ("Hungarian", "Greedy"):
@@ -499,7 +511,8 @@ def latex_idfold():
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--table", default="all",
-                   choices=["t2", "t3", "t4", "t6", "t7", "t8", "t5", "all"])
+                   choices=["t2", "t3", "t4", "t6", "t7", "t8", "t5",
+                            "notrunk", "all"])
     p.add_argument("--latex", action="store_true",
                    help="emit LaTeX table-body rows (numbers straight from data)")
     a = p.parse_args()
@@ -509,9 +522,10 @@ def main():
     # works in both plain-text and LaTeX modes.
     latex_fns = {"t2": latex_t2, "t3": latex_t3, "t4": latex_t4,
                  "t5": latex_t2, "t6": latex_idfold, "t7": latex_t7,
-                 "t8": latex_t8}
+                 "t8": latex_t8, "notrunk": latex_notrunk}
     plain_fns = {"t2": table5, "t3": table3, "t4": table4, "t5": table5,
-                 "t6": table6, "t7": table7, "t8": table8}
+                 "t6": table6, "t7": table7, "t8": table8,
+                 "notrunk": table_notrunk}
 
     if a.table == "all":
         # Preserve the historical ``all`` set and order; LaTeX emits the

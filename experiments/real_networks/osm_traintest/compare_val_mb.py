@@ -10,8 +10,9 @@ the mb2048 and mb256 checkpoint dirs and prints, per family and scale:
 """
 from __future__ import annotations
 import argparse, json, math
+from pathlib import Path
 
-ROOT = "/home/zdw/codefiles/marl/gpe_mat"
+ROOT = str(Path(__file__).resolve().parents[3])
 S5 = [0, 1, 3, 42, 99]
 FN = {"small": "eval_osm_results.json", "medium": "eval_osm_large_results.json",
       "large": "eval_osm_huge_results.json"}
@@ -91,11 +92,13 @@ def rows():
                        for j in range(3)) if v else r"\tbd & \tbd & \tbd"
             for v in a)
         print(f"% {scale} abs (point means):\n            & " + pts + r" \\")
-    print("%% ==== tab:ff-val rows (Small Cap/Len | Large Cap/Frac), rel=af both=agentdist abs=gnn ====")
+    print("%% ==== tab:ff-val rows (Small and Large Cap/Frac/Len), rel=af both=agentdist abs=gnn ====")
     for lab, pfx in (("relative", "osm_gnn_af"), ("both", "osm_gnn_agentdist"), ("absolute", "osm_gnn")):
         s = agg(pfx, "small", "base_3v5"); l = agg(pfx, "large", "base_3v5")
-        sc = f"{pmc(*s[0][0],1)} & {pmc(s[0][2][0],s[0][2][1],0)}" if s else r"\tbd & \tbd"
-        lc = f"{pmc(*l[0][0],1)} & {pmc(*l[0][1],1)}" if l else r"\tbd & \tbd"
+        sc = (f"{pmc(*s[0][0],1)} & {pmc(*s[0][1],1)} & "
+              f"{pmc(s[0][2][0],s[0][2][1],0)}") if s else r"\tbd & \tbd & \tbd"
+        lc = (f"{pmc(*l[0][0],1)} & {pmc(*l[0][1],1)} & "
+              f"{pmc(l[0][2][0],l[0][2][1],0)}") if l else r"\tbd & \tbd & \tbd"
         print(f"        {lab} & {sc} & {lc} \\\\")
     print("%% ==== tab:abl-val AS-GNN row (gnn small, comps 3v5,5v5,3v7,3v1) ====")
     print("            & " + cells_for("osm_gnn", "small", COMPS) + r" \\")

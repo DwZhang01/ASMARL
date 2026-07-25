@@ -349,17 +349,18 @@ ASMARL/
 
 The repository includes the OSM Small training/validation corpus and the Small, Medium, and Large
 final-test corpora used by the evaluation scripts. City-level splits prevent tiles of a test city
-from leaking into training. The 15 adopted five-seed checkpoints are distributed through the
-[`paper-artifacts-v1` release](https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v1)
+from leaking into training. The 20 paper checkpoints (four configurations, five seeds each) are
+distributed through the
+[`paper-artifacts-v2` release](https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v2)
 instead of Git history. All-pairs-distance caches, logs, and per-run evaluation dumps remain
 excluded because they are regenerable.
 
 ```bash
 # Download and verify the adopted checkpoints.
-curl -L -O https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v1/asmarl-paper-checkpoints-v1.tar.gz
-curl -L -O https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v1/SHA256SUMS
+curl -L -O https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v2/asmarl-paper-checkpoints-v2.tar.gz
+curl -L -O https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v2/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf asmarl-paper-checkpoints-v1.tar.gz
+tar -xzf asmarl-paper-checkpoints-v2.tar.gz
 ```
 
 Extraction at the repository root creates the checkpoint paths used by the commands above. A
