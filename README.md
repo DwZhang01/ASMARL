@@ -8,6 +8,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#paper-extensions">Extensions</a> ·
   <a href="#reproducing-the-paper">Reproduction</a> ·
+  <a href="#scope-and-limitations">Limitations</a> ·
   <a href="#data-and-reproducibility">Artifacts</a>
 </p>
 
@@ -28,15 +29,16 @@ set changes with both the current vertex and the graph. Instead of assigning a f
 to an arbitrary neighbor slot, ASMARL embeds and scores the currently admissible candidate
 vertices directly, then applies a masked softmax over that set.
 
-The repository contains three complementary learned instances and two search deployments:
+The repository contains three complementary learned instances, a standalone online planner, and
+learned-root search deployments:
 
 | Instance | Representation backbone | Deployment |
 |---|---|---|
 | **AS-MAT (enc-dec)** | Transformer encoder plus an interleaved per-pursuer action decoder | Parallel action scoring; lightest learned instance |
 | **AS-MAT (joint)** | Joint self-attention over agents and candidate actions | Sequential decoding; grouped deployment for extreme teams |
-| **AS-GNN** | GraphSAGE over the current road graph | Graph-native and natively team-size invariant |
+| **AS-GNN** | GraphSAGE over the current road graph | Graph-native deployment across variable graph and team sizes |
 | **PUCT-H** | Simulator-based PUCT with shortest-path priors | Training-free online planning |
-| **AS-MAT + PUCT-H** | One AS-MAT root prior followed by PUCT-H | Learned amortization plus test-time search |
+| **Learned policy + PUCT-H** | One frozen AS-GNN or AS-MAT root prior followed by PUCT-H | Learned amortization plus test-time search |
 
 The adopted learned policies use a minimal, size-independent feature recipe: relative aggregate
 distances to pursuers and evaders, type indicators, and local occupancy indicators. They omit
@@ -48,32 +50,38 @@ for the same 50M-step budget and are evaluated on city-disjoint final-test corpo
 - **State-dependent actions by construction.** The same scorer handles a quiet degree-2 street
   and a high-degree junction; only the masked candidate-set length changes.
 - **One policy across graphs, scales, and compositions.** Relative features avoid graph-index and
-  landmark-scale dependence, enabling zero-shot transfer to unseen cities and larger teams.
+  landmark-scale dependence, supporting zero-shot transfer to unseen cities and larger teams.
 - **Complementary backbones.** AS-GNN is strongest in pursuer-rich and extreme-team settings;
   joint AS-MAT leads several difficult evader-heavy transfers; enc-dec AS-MAT is the cheapest to
   train.
-- **Search and learning compose.** A frozen AS-MAT prior improves PUCT-H in the hardest 3v5 and
-  3v7 Large-scale transfers without retraining either component.
+- **Search and learning compose.** Frozen AS-GNN and AS-MAT priors improve PUCT-H in several
+  difficult Large-scale transfers without retraining either component.
 - **Artifact-first evaluation.** Training, matched-start evaluation, final-test aggregation,
   dynamic-road, limited-sensing, lifelong, exit-game, and cross-domain protocols are included.
 
 ## Results at a glance
 
-All-capture rate and episode length for the 3v5 task on 64 final-test cities per scale. Learned
-and hybrid rows are mean values over five training seeds; Medium and Large are zero-shot.
-Episodes are capped at 500 steps.
+All-capture rate and episode length for the 3v5 task on 64 final-test cities per scale. Values are
+five-seed means: training/action-sampling seeds for learned and hybrid rows, and planner/action
+sampling seeds for standalone PUCT-H. Starts are matched, Medium and Large are zero-shot, and
+episodes are capped at 500 steps. Search and direct-policy regimes are not compute-matched; the
+PUCT-H guides were tuned on 3v5 validation cities and then frozen.
+Bold marks the best learned/hybrid all-capture rate or episode length at each scale.
 
 | Method | Small Cap / Len | Medium Cap / Len | Large Cap / Len |
 |---|:---:|:---:|:---:|
-| AS-GNN | **100.0% / 55** | 99.8% / 132 | 79.5% / 331 |
-| AS-MAT (enc-dec) | **100.0% / 62** | 99.8% / 144 | 83.1% / 321 |
-| AS-MAT (joint) | **100.0% / 59** | **99.9% / 129** | 84.0% / 309 |
-| AS-MAT + PUCT-H | 99.8% / 59 | 99.8% / **127** | **92.7% / 256** |
-| PUCT-H (512 simulations/move) | **100.0% / 86** | 98.1% / 199 | 89.2% / 299 |
+| AS-GNN | 100.0% / 55 | 99.8% / 132 | 79.5% / 331 |
+| AS-MAT (enc-dec) | 100.0% / 62 | 99.8% / 144 | 83.1% / 321 |
+| AS-MAT (joint) | 100.0% / 59 | 99.9% / 129 | 84.0% / 309 |
+| AS-GNN + PUCT-H | **100.0% / 53** | 99.7% / **119** | 89.8% / 257 |
+| AS-MAT (enc-dec) + PUCT-H | 99.8% / 59 | 99.8% / 127 | 92.7% / 256 |
+| AS-MAT (joint) + PUCT-H | 100.0% / 59 | **99.9%** / 127 | **96.5% / 233** |
+| PUCT-H (512 simulations/move) | 100.0% / 87 | 98.4% / 196 | 88.9% / 300 |
 
-At Large scale, the frozen hybrid raises 3v5 all-capture from 83.1% for direct enc-dec AS-MAT
-and 89.2% for standalone PUCT-H to 92.7%, while reducing mean episode length to 256. The gain is
-not universal: the paper reports all scales and 3v1, 3v5, 3v7, and 5v5 compositions so that the
+At Large scale, frozen joint-AS-MAT guidance raises 3v5 all-capture from 84.0% for the direct
+joint policy and 88.9% for standalone PUCT-H to 96.5%, while reducing mean episode length to 233.
+Enc-dec guidance reaches 92.7% / 256 and AS-GNN guidance reaches 89.8% / 257. These gains are not
+universal: the paper reports every scale and the 3v1, 3v5, 3v7, and 5v5 compositions so that the
 compute–amortization trade-off remains visible.
 
 ## Visual generalization
@@ -81,9 +89,11 @@ compute–amortization trade-off remains visible.
 The scale and composition animations below use the same adopted seed-0 **AS-MAT (enc-dec)**
 checkpoint (`osm_aiayn_rel_noid_s0`): anchor-free candidate scoring, relative agent-distance
 features, `obs_radius=0`, and no agent-ID encoding. The extreme-team panel uses **AS-GNN**, whose
-degree-bounded graph aggregation is natively team-size invariant. Both policies were trained on
-the Small OSM pool at 3v5; every GIF renders every environment timestep at 20 FPS, with no
-temporal subsampling.
+degree-bounded graph aggregation supports native variable-team deployment without folding or
+grouping. Its occupancy and distance-feature distributions can still shift as team size grows.
+Both policies were trained on the Small OSM pool at 3v5; every GIF renders every environment
+timestep at 20 FPS, with no temporal subsampling. In scale/composition filenames, `seedN` denotes
+the rollout-initialization seed; the training checkpoint remains seed 0.
 
 ### Controlled scale transfer on held-out cities
 
@@ -153,40 +163,53 @@ team-size gallery with [`render_gnn_gifs.py`](experiments/real_networks/render_g
 ## How action scoring works
 
 For pursuer $i$, the environment constructs
-$\mathcal{A}_i(s)=\{s_i\}\cup\mathcal{N}(s_i)$. Every candidate vertex uses the same feature
-layout as the agent tokens. A shared scoring head maps the candidate embedding to one scalar:
+$\mathcal{A}_i(s)=\{s_i\}\cup\mathcal{N}(s_i)$. Every candidate is represented in the same
+fixed-width vertex feature space as an agent vertex, while its conditioning follows the selected
+backbone. Let $\xi_i=o_i$ for parallel enc-dec and AS-GNN policies, and
+$\xi_i=(o_i,a_{1:i-1})$ for autoregressive joint AS-MAT. A shared row-wise scoring map produces
+one logit per candidate:
 
 $$
-\pi_\theta(a_i\mid o_i)
-= \mathrm{softmax}_{a_i\in\mathcal{A}_i(s)}
-\bigl(g_\theta(h_{i,a_i})\bigr).
+\mathbf{z}_i
+=g_\theta\!\left(\mathbf{H}^{a}_{[\mathcal{A}_i(s)]}\right),
+\qquad
+\pi_\theta(a_i=u_j\mid\xi_i)
+=\mathrm{softmax}(\mathbf{z}_i)_j .
 $$
 
-This separates *what an action means* from *where it appears in a padded tensor*. The actor can
-therefore score variable candidate sets, while PPO, GAE, checkpointing, and the centralized value
-pathway remain shared across the model families.
+Here $u_j$ is the $j$-th legal candidate and padded entries receive $-\infty$ logits before the
+softmax. Transformer action tokens remove the deciding pursuer from the proximity flag, whereas
+AS-GNN reads candidates from one pursuer-agnostic node map that includes all pursuers. Neither
+choice adds a feature channel or node ID. This separates *what an action means* from *where it
+appears in a padded tensor*, allowing the actor to score variable candidate sets.
 
 <p align="center">
   <img src="assets/fig_architecture.png" width="98%" alt="ASMARL action-scoring and PPO pipeline">
 </p>
 <p align="center"><em>
-Framework view: size-independent vertex features, a centralized representation pathway,
-per-pursuer candidate scoring, and PPO with GAE. The repository supplies enc-dec, joint-attention,
-and graph-native realizations of the representation pathway.
+Framework view: size-independent vertex features, backbone-specific actor and critic
+representations, per-pursuer candidate scoring, and PPO with GAE. The repository supplies
+enc-dec, joint-attention, and graph-native realizations.
 </em></p>
 
 ## Installation
 
-Python 3.10 or newer is recommended.
+The checked-in reproducibility environment uses Python 3.13, PyTorch 2.10, and CUDA 12.8.
+`environment.yml` is the recommended exact setup.
 
 ```bash
 # Conda
 conda env create -f environment.yml
 conda activate gpe_mat
 
-# Or install into an existing environment
+# Or install the same pinned packages into an existing Python environment
 pip install -r requirements.txt
 ```
+
+Both files use the PyTorch CUDA 12.8 wheel index. For a CPU-only installation or another CUDA
+version, replace that index with the matching entry from the
+[PyTorch installation selector](https://pytorch.org/get-started/locally/). Core evaluation can run
+on CPU; paper-scale training and the matched CUDA evaluation campaigns require a suitable GPU.
 
 Core dependencies are PyTorch, NumPy, SciPy, NetworkX, Numba, Matplotlib, and Pillow. Building the OSM
 corpus additionally requires `osmnx`; the exact flexible-job-shop reference requires the optional
@@ -199,19 +222,20 @@ Train and visualize a small synthetic problem:
 ```bash
 python train.py \
   --graph_type random --n_nodes 200 --edge_prob 0.02 \
-  --n_landmarks 10 --n_pursuers 3 --n_evaders 3 --device cuda
+  --n_landmarks 10 --n_pursuers 3 --n_evaders 3 --device cuda \
+  --save_dir checkpoints/quickstart
 
 python compare_strategies.py \
-  --ckpt_dir checkpoints/<run_name> --n_episodes 500
+  --ckpt_dir checkpoints/quickstart --n_episodes 500
 
 python visualize.py \
-  --ckpt_dir checkpoints/<run_name> --seed 42 --output demo.gif
+  --ckpt_dir checkpoints/quickstart --seed 42 --output demo.gif
 ```
 
 Run the CPU regression suite for the core observation, sensing, PPO, and planner paths:
 
 ```bash
-pytest -q \
+PYTHONPATH=. python -m pytest -q \
   test_agent_dist_features.py \
   test_evader_avoid_pendant.py \
   test_obs_radius.py \
@@ -224,6 +248,7 @@ pytest -q \
   extensions/puct_baseline/test_puct_multi.py \
   extensions/puct_baseline/test_neural_root.py \
   extensions/puct_baseline/test_joint_neural_root.py \
+  extensions/puct_baseline/test_fast_planner.py \
   extensions/puct_baseline/test_soft_spd.py \
   extensions/puct_baseline/test_soft_anchor.py
 ```
@@ -238,27 +263,49 @@ The headline OSM recipe is 3 pursuers versus 5 deterministic 2-core
 # AS-MAT (enc-dec): post-norm, interleaved decoder
 python -m extensions.encdec_aiayn.train_aiayn \
   --features relative --no_agent_id \
+  --total_timesteps 50000000 \
   --save_dir checkpoints/osm_aiayn_rel_noid_s0 --seed 0 --device cuda
 
 # AS-MAT (joint): autoregressive actor and separate critic
 python -m extensions.joint_all.train_jointall \
   --features agent_dist_only --ar --separate_critic --zero_agent_id \
+  --total_timesteps 50000000 \
   --save_dir checkpoints/osm_jointall_ar_sepcrit_noid_s0 --seed 0 --device cuda
 
 # AS-GNN: anchor-free GraphSAGE and separate critic
 python -m extensions.gnn_pointer.train_gnn \
   --agent_dist_features --anchor_free --separate_critic \
-  --minibatch_size 2048 \
+  --total_timesteps 50000000 --minibatch_size 2048 \
   --save_dir checkpoints/osm_gnn_af_sepcrit_mb2048_s0 --seed 0 --device cuda
+
+# AS-GNN absolute-anchor configuration study (not a headline relative model)
+python -m extensions.gnn_pointer.train_gnn \
+  --separate_critic \
+  --total_timesteps 50000000 --minibatch_size 2048 \
+  --save_dir checkpoints/osm_gnn_sepcrit_mb2048_s0 --seed 0 --device cuda
 ```
 
-Evaluate a checkpoint on matched starts and changed team compositions:
+Each family has its own checkpoint loader. Evaluate on matched starts and the 3v1, 3v7, and 5v5
+composition transfers as follows:
 
 ```bash
+# AS-MAT (enc-dec)
 python -m experiments.real_networks.osm_traintest.eval_osm \
-  --ckpt_dir checkpoints/<run_name> \
+  --ckpt_dir checkpoints/osm_aiayn_rel_noid_s0 \
   --dataset_dir experiments/real_networks/dataset_finaltest/small \
-  --n_episodes 16 --gen --device cuda
+  --n_episodes 16 --gen --strategies Trained --device cuda
+
+# AS-MAT (joint)
+python -m extensions.joint_all.eval_jointall \
+  --ckpt_dir checkpoints/osm_jointall_ar_sepcrit_noid_s0 \
+  --dataset_dir experiments/real_networks/dataset_finaltest/small \
+  --n_episodes 16 --gen --strategies Trained --device cuda
+
+# AS-GNN (use the same loader for relative or absolute-anchor checkpoints)
+python -m extensions.gnn_pointer.eval_gnn \
+  --ckpt_dir checkpoints/osm_gnn_af_sepcrit_mb2048_s0 \
+  --dataset_dir experiments/real_networks/dataset_finaltest/small \
+  --n_episodes 16 --gen --strategies Trained --device cuda
 ```
 
 Paper-facing queues and aggregation live in
@@ -268,9 +315,12 @@ The search baseline and search-assisted deployment live in
 
 ```bash
 python -m extensions.puct_baseline.run_puct_eval \
+  --split test \
   --dataset_dir experiments/real_networks/dataset_finaltest/small \
-  --n_episodes 16 --sims 512 --planner fast \
-  --root_select temp --root_temp 0.7 --workers 16
+  --n_episodes 16 --sims 512 --heuristics "" \
+  --planner fast --env_device cuda --workers 12 \
+  --root_select temp --root_temp 0.7 --rng_base 12345 \
+  --out_dir extensions/puct_baseline/results/readme_small_3v5
 ```
 
 ## Paper extensions
@@ -345,6 +395,21 @@ ASMARL/
 └── assets/                    # README figures and animations
 ```
 
+## Scope and limitations
+
+- **Empirical, not game-theoretic.** The learned policies have no capture, optimality, or
+  sample-complexity guarantee. Training uses a fixed heuristic `Flee` opponent, so the policies
+  are neither equilibrium strategies nor certified best responses.
+- **Information assumptions.** The base game assumes known agent locations. The limited-sensing
+  extension supplies last-seen beliefs, but performance drops at very short sensing radii and
+  search before detection remains open.
+- **Road abstraction.** OSM roads are modeled as undirected and unweighted, omitting one-way
+  restrictions and travel times. The all-pairs distance cache scales quadratically in graph size.
+- **Coordination and comparison scope.** Enc-dec and AS-GNN factorize same-step actions; joint
+  AS-MAT restores autoregressive dependencies but requires centralized ordering or same-step
+  communication. The three learned instances are complete configurations rather than isolated
+  backbone swaps, and direct-policy and PUCT-H regimes are not compute-matched.
+
 ## Data and reproducibility
 
 The repository includes the OSM Small training/validation corpus and the Small, Medium, and Large
@@ -368,8 +433,9 @@ second release asset packages the already-committed final-test JSON graphs for c
 download. See [`docs/ARTIFACTS.md`](docs/ARTIFACTS.md) for contents, licenses, checksums, and the
 reproducible packaging command.
 
-The largest 20k–100k-vertex networks used for additional 50v50 demonstrations are distributed as
-release assets and can be regenerated with
+The largest 20k–100k-vertex networks used for additional 50v50 demonstrations are distributed in
+the [`data-mega-v1` release](https://github.com/DwZhang01/ASMARL/releases/tag/data-mega-v1) and can
+be regenerated with
 [`experiments/real_networks/osm_mega/build_mega.py`](experiments/real_networks/osm_mega/build_mega.py).
 Road-network data are derived from OpenStreetMap and are shared under the Open Database License;
 see [the dataset documentation](experiments/real_networks/dataset/README.md) and
@@ -381,7 +447,7 @@ source.
 
 ```bibtex
 @article{asmarl2026,
-  title   = {A General Action-Scoring Framework for Multi-Agent Pursuit-Evasion on Graphs},
+  title   = {Action-Scoring Multi-Agent Reinforcement Learning for Pursuit-Evasion on Graphs},
   author  = {Anonymous},
   journal = {Under review},
   year    = {2026}
