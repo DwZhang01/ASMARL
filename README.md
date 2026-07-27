@@ -95,14 +95,14 @@ Both policies were trained on the Small OSM pool at 3v5; every GIF renders every
 timestep at 20 FPS, with no temporal subsampling. In scale/composition filenames, `seedN` denotes
 the rollout-initialization seed; the training checkpoint remains seed 0.
 
-### Controlled scale transfer on held-out cities
+### Scale transfer across distinct held-out cities
 
-Each tier uses a larger center-aligned crop of the same fresh final-test city. Holding city identity
-fixed makes the effect of graph scale visible directly; these cities occur in neither the training
-nor validation roster, and the tiers are reported separately rather than treated as independent
-city identities. All clips use the paper's 3-pursuer / 5-evader setting.
+These 12 clips use 12 distinct final-test city graphs—four per scale—with no city repeated across
+tiers. None occurs in the training or validation roster. The panel therefore illustrates both
+graph-scale and geographic transfer rather than a paired within-city scale comparison. All clips
+use the paper's 3-pursuer / 5-evader setting.
 
-**Small — 298–567 vertices:** Adelaide · Guangzhou · Rio de Janeiro · Rotterdam
+**Small examples — 298–567 vertices shown:** Adelaide · Guangzhou · Rio de Janeiro · Rotterdam
 
 <p align="center">
   <img src="assets/gallery/small/adelaide_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Adelaide, 567 vertices">
@@ -110,24 +110,27 @@ city identities. All clips use the paper's 3-pursuer / 5-evader setting.
   <img src="assets/gallery/small/rio_de_janeiro_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Rio de Janeiro, 309 vertices">
   <img src="assets/gallery/small/rotterdam_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Rotterdam, 320 vertices">
 </p>
+<p align="center"><sub>Left to right: Adelaide (567) · Guangzhou (298) · Rio de Janeiro (309) · Rotterdam (320)</sub></p>
 
-**Medium — 1,444–2,497 vertices:** Adelaide · Guangzhou · Rio de Janeiro · Rotterdam
-
-<p align="center">
-  <img src="assets/gallery/medium/adelaide_3v5_seed1_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Adelaide, 2231 vertices">
-  <img src="assets/gallery/medium/guangzhou_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Guangzhou, 1503 vertices">
-  <img src="assets/gallery/medium/rio_de_janeiro_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Rio de Janeiro, 1444 vertices">
-  <img src="assets/gallery/medium/rotterdam_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Rotterdam, 2497 vertices">
-</p>
-
-**Large — 5,384–8,006 vertices:** Adelaide · Guangzhou · Rio de Janeiro · Rotterdam
+**Medium examples — 2,141–2,631 vertices shown:** Alexandria · Austin · Busan · Curitiba
 
 <p align="center">
-  <img src="assets/gallery/large/adelaide_3v5_seed15_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Adelaide, 8006 vertices">
-  <img src="assets/gallery/large/guangzhou_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Guangzhou, 7525 vertices">
-  <img src="assets/gallery/large/rio_de_janeiro_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Rio de Janeiro, 5384 vertices">
-  <img src="assets/gallery/large/rotterdam_3v5_seed2_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Rotterdam, 7691 vertices">
+  <img src="assets/gallery/medium/alexandria_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Alexandria, 2141 vertices">
+  <img src="assets/gallery/medium/austin_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Austin, 2229 vertices">
+  <img src="assets/gallery/medium/busan_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Busan, 2631 vertices">
+  <img src="assets/gallery/medium/curitiba_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Curitiba, 2515 vertices">
 </p>
+<p align="center"><sub>Left to right: Alexandria (2,141) · Austin (2,229) · Busan (2,631) · Curitiba (2,515)</sub></p>
+
+**Large examples — 5,795–9,473 vertices shown:** Calgary · Doha · Florence · Sapporo
+
+<p align="center">
+  <img src="assets/gallery/large/calgary_3v5_seed5_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Calgary, 5795 vertices">
+  <img src="assets/gallery/large/doha_3v5_seed1_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Doha, 9136 vertices">
+  <img src="assets/gallery/large/florence_3v5_seed12_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Florence, 6109 vertices">
+  <img src="assets/gallery/large/sapporo_3v5_seed13_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Sapporo, 9473 vertices">
+</p>
+<p align="center"><sub>Left to right: Calgary (5,795) · Doha (9,136) · Florence (6,109) · Sapporo (9,473)</sub></p>
 
 ### One policy, changed team composition
 
