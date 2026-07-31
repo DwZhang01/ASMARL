@@ -16,7 +16,7 @@
 # is skipped; an interrupted seed resumes from its rolling ckpt_step (auto-removed
 # once ckpt_final is written, so no intermediate checkpoints are left behind).
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../../.."
 export PYTHONUNBUFFERED=1
 export CUDA_VISIBLE_DEVICES=3
 

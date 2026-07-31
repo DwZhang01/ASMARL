@@ -7,7 +7,9 @@
    both test graphs, capture_distance 0/1, avoid_pendant on/off.
 2. P6 / C12 cop-number sanity with the fast pursuer (numpy paranoid evader
    as the opponent, itself the tested reference).
-3. (Statistical cell-level equivalence is checked separately by running
+3. Root-prior hook regression, default large-team guard, opt-in exact top-M
+   construction against a brute-force reference, and force-inserted Flee mass.
+4. (Statistical cell-level equivalence is checked separately by running
    run_puct_eval --planner fast on a full pool and comparing aggregates.)
 """
 
@@ -20,6 +22,7 @@ from extensions.puct_baseline.puct_multi import (
     MultiGraphPE,
     MultiPUCTEvader,
     PUCTConfig,
+    _joint_topk,
     adj_to_padded,
     flee_joint_move,
     two_core_arrays,
@@ -167,11 +170,76 @@ def test_large_team_fails_loud():
         assert "1,024" in str(exc) and "large teams" in str(exc)
     else:
         raise AssertionError("unsafe 10-agent joint enumeration was accepted")
-    print("  10-agent side rejected before the 2^10 pre-cap write")
+    print("  default 10-agent side rejected before the 2^10 pre-cap write")
+
+    # The diagnostic opt-in uses an exact progressive top-M construction.  It
+    # must accept the same state and return a legal 10-pursuer joint action.
+    pb = FastMultiPUCTPursuer(
+        padded, valid, D, 20,
+        cfg=PUCTConfig(n_sims=8, max_joint=64, seed=1),
+        allow_large_teams=True)
+    action, _ = pb.act(
+        list(range(10)), list(range(10, 20)), [False] * 10, 0)
+    assert len(action) == 10
+    for u, v in zip(range(10), action):
+        assert v in padded[u, valid[u]]
+    diag = pb.joint_space_diagnostics()
+    assert diag["calls"] == 1 and diag["mean_retained_actions"] == 64
+    assert diag["geomean_coverage_log10"] < -2
+    print("  opt-in exact top-64 builder returns a legal 10-agent joint")
+
+
+def test_large_team_beam_matches_bruteforce():
+    print("== [5] large-team top-M builder vs brute force ==")
+    # Two legal moves per agent produce 2^10=1024 pre-cap joints.  That is
+    # large enough to trigger the bounded builder but still cheap enough for
+    # an independent Python brute-force reference.
+    adj = cycle_graph(24)
+    padded, valid = adj_to_padded(adj)
+    D = bfs_all_pairs(adj).astype(np.int32)
+    agents = np.arange(10, dtype=np.int64)
+    targets = np.array([15, 18], dtype=np.int64)
+    max_joint = 64
+    acts = np.empty((512, 10), np.int64)
+    prior = np.empty(512, np.float64)
+    count = _joint_prior(
+        padded, valid, D, targets, len(targets), agents, len(agents),
+        1.0, -1.0, max_joint, 0.05, acts, prior)
+    assert count == max_joint
+
+    per_moves, per_probs = [], []
+    for u in agents:
+        moves = padded[u, valid[u]]
+        score = -D[np.ix_(moves, targets)].min(axis=1).astype(np.float64)
+        prob = np.exp(score - score.max())
+        prob /= prob.sum()
+        per_moves.append(moves)
+        per_probs.append(prob)
+    ref_actions, ref_prior = _joint_topk(per_moves, per_probs, max_joint)
+    ref_prior = 0.95 * (ref_prior / ref_prior.sum()) + 0.05 / len(ref_prior)
+    # Integer shortest-path scores create many exact ties at the 64th action.
+    # Different tied members are equally valid, so compare the probability
+    # multiset and independently reconstruct every returned action's mass.
+    np.testing.assert_allclose(
+        np.sort(prior[:count]), np.sort(ref_prior), rtol=1e-12, atol=1e-15)
+    raw = []
+    for i in range(count):
+        mass = 1.0
+        for a, chosen in enumerate(acts[i, :len(agents)]):
+            j = int(np.where(per_moves[a] == chosen)[0][0])
+            mass *= float(per_probs[a][j])
+        raw.append(mass)
+    raw = np.asarray(raw)
+    expected = 0.95 * raw / raw.sum() + 0.05 / count
+    np.testing.assert_allclose(prior[:count], expected, rtol=1e-12, atol=1e-15)
+    assert len({tuple(int(x) for x in acts[i, :len(agents)])
+                for i in range(count)}) == count
+    print("  exact top-64 probability multiset matches brute force "
+          "(boundary ties may select different actions)")
 
 
 def test_forced_flee_true_product_prior():
-    print("== [5] force-inserted Flee gets true product prior ==")
+    print("== [6] force-inserted Flee gets true product prior ==")
     adj = _pendant_graph()
     adj_list = [list(adj[u]) for u in range(len(adj))]
     padded, valid = adj_to_padded(adj_list)
@@ -238,5 +306,6 @@ if __name__ == "__main__":
     test_sanity()
     test_root_prior_hook()
     test_large_team_fails_loud()
+    test_large_team_beam_matches_bruteforce()
     test_forced_flee_true_product_prior()
     print("\nFast-planner tests passed.")

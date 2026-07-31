@@ -3,7 +3,7 @@
 # seed x dataset: pursuer (agent-dist s0) vs learned evader AND vs flee, on
 # held-out / large / huge OSM graphs. Resumable (skips existing per-eval JSONs).
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/.."
 export PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=1
 PUR=checkpoints/osm_asmat_agentdist_s0
 

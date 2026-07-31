@@ -3,7 +3,7 @@
 # run_ablval_jointnoid.sh; fills the tab:abl-val block on the adopted
 # instance). Resume-safe per output file.
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../.."
 export CUDA_VISIBLE_DEVICES=${GPU:-0} PYTHONUNBUFFERED=1
 RS=extensions/encdec_aiayn/results_ft
 run1(){ out=$RS/val_$2.json; [ -f "$out" ] && { echo "[armval] SKIP $2"; return; }

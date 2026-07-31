@@ -18,10 +18,17 @@ plots/
 summary/
 wandb/
 
-# Keep the compact, machine-readable latency summary cited by the PUCT notes.
+# Keep the compact, machine-readable summaries cited by the PUCT notes.
 !extensions/puct_baseline/results/
 extensions/puct_baseline/results/*
 !extensions/puct_baseline/results/policy_latency.json
+!extensions/puct_baseline/results/search_paired_stats.json
+!extensions/puct_baseline/results/large_team_diagnostic.json
+!extensions/puct_baseline/results/gnn_root_stats.json
+!extensions/puct_baseline/results/gnn_root_composition_stats.json
+!extensions/puct_baseline/results/team_latency_grid_gpu.json
+!extensions/puct_baseline/results/team_latency_grid_ref.json
+!extensions/puct_baseline/results/team_policy_latency.json
 
 out/
 out_*/

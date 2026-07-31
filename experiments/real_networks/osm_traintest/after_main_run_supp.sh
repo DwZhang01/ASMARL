@@ -4,7 +4,7 @@
 # "run the supplement AFTER the main batch": it blocks until the run_5seed
 # process is gone (GPUs freed), then starts the supplement so the two never
 # co-tenant a GPU.
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../../.."
 export PYTHONUNBUFFERED=1
 
 echo "[watcher] $(date): waiting for main 5-seed batch to finish..."

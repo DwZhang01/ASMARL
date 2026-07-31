@@ -7,7 +7,9 @@ set -u
 cd "$(dirname "$0")/../../.."
 export PYTHONUNBUFFERED=1
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
+PC="$FT_CACHE_ROOT"
 RS=experiments/real_networks/osm_traintest/results_sensing
 S5() { local b="$1"; echo "checkpoints/${b}_s0,checkpoints/${b}_s1,checkpoints/${b}_s3,checkpoints/${b}_s42,checkpoints/${b}_s99"; }
 

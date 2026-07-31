@@ -13,10 +13,12 @@
 # Resume-safe per (model, scale) output JSON. Waits for the joint no-ID chain
 # and GPU 2 idle. Trained-only (heuristic baselines already recorded).
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../.."
 export CUDA_VISIBLE_DEVICES=2 PYTHONUNBUFFERED=1
 RS=extensions/encdec_aiayn/results_ft
 FT=experiments/real_networks/dataset_finaltest
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
 COMPS="3v5,10v10,20v20,50v50"
 
 until [ -f $RS/.jointnoid_done ]; do sleep 300; done
@@ -28,7 +30,7 @@ run_cell() {  # $1 module  $2 ckpt  $3 scale  $4 out
   local mod="$1" ck="$2" scale="$3" out="$4"
   [ -f "$out" ] && { echo "[scaling] SKIP $out"; return 0; }
   python -m "$mod" --ckpt_dir "$ck" \
-    --dataset_dir "$FT/$scale" --pool_cache "/data/zdw/ft_cache/${scale}_pool" \
+    --dataset_dir "$FT/$scale" --pool_cache "$FT_CACHE_ROOT/${scale}_pool" \
     --n_episodes 16 --comps "$COMPS" --strategies Trained --out "$out" \
     || { echo "[scaling] FAIL $out"; return 1; }
   echo "[scaling] done $out"

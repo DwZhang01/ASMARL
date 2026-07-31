@@ -10,10 +10,12 @@
 #            each followed by the Table-4 final-test Small eval.
 # Resume-safe per unit (skips when the output JSON / ckpt already exists).
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../.."
 export CUDA_VISIBLE_DEVICES=2 PYTHONUNBUFFERED=1
 RS=extensions/encdec_aiayn/results_ft
 FT=experiments/real_networks/dataset_finaltest
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
 
 # ---------- Stage 1: absmin on validation cities ----------
 for sd in 0 1 3 42 99; do
@@ -40,7 +42,7 @@ for sd in 0 1 3; do
       || { echo "[jointnoid] train s${sd} FAILED"; exit 1; }
   fi
   python -m extensions.joint_all.eval_jointall --ckpt_dir ${ck} \
-    --dataset_dir ${FT}/small --pool_cache /data/zdw/ft_cache/small_pool \
+    --dataset_dir ${FT}/small --pool_cache "$FT_CACHE_ROOT/small_pool" \
     --n_episodes 16 --gen --strategies Trained --out ${out} \
     || { echo "[jointnoid] eval s${sd} FAILED"; exit 1; }
   touch $RS/.jointnoid_s${sd}_done

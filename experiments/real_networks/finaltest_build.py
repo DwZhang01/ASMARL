@@ -181,7 +181,7 @@ def write_manifest(scale: str) -> int:
             "radius_m": rec["radius_m"], "fetch_date": rec["fetch_date"],
         })
     with open(os.path.join(OUT, scale, "manifest.csv"), "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=MANIFEST_COLS)
+        w = csv.DictWriter(f, fieldnames=MANIFEST_COLS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
     return len(rows)

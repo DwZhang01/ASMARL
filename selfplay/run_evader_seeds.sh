@@ -2,7 +2,7 @@
 # Train the round-1 self-play evader for seeds 1 and 3 on GPU1 (sequential),
 # vs the frozen agent-dist pursuer s0. Resumable (skips existing ckpt_final).
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/.."
 export PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=1
 for seed in 1 3; do
     d="checkpoints/selfplay_evader_r1_s${seed}"

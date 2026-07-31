@@ -1,0 +1,660 @@
+{
+  "protocol": {
+    "source_protocol": "main-paper Table 2 (tab:latency)",
+    "unit": "ms per joint team decision",
+    "scale": "Large final-test tier",
+    "cities": [
+      {
+        "name": "riga",
+        "n_nodes": 5001
+      },
+      {
+        "name": "edmonton",
+        "n_nodes": 5612
+      },
+      {
+        "name": "rosario",
+        "n_nodes": 6419
+      },
+      {
+        "name": "colombo",
+        "n_nodes": 7372
+      },
+      {
+        "name": "glasgow",
+        "n_nodes": 9752
+      }
+    ],
+    "padded_action_width": 48,
+    "batch_sizes": [
+      1,
+      16
+    ],
+    "environment_transition_included": false,
+    "method_specific_observation_packing_included": true,
+    "joint_deployments": [
+      "trained-shape grouped decode",
+      "native"
+    ],
+    "trajectory_seeds": {
+      "batch1": [
+        0,
+        1,
+        2
+      ],
+      "batched": [
+        0,
+        1,
+        2
+      ]
+    },
+    "warmup": 20,
+    "steps": {
+      "batch1": 300,
+      "batched": 100
+    },
+    "device": "cuda",
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "cpu": "AMD Ryzen Threadripper PRO 9955WX 16-Cores",
+    "reference_row_runs_on_cpu": "Factorized Soft-SPD (NumPy)",
+    "wallclock_s": 256.8
+  },
+  "results": {
+    "batch1": {
+      "3v5": {
+        "Factorized Soft-SPD": {
+          "mean_ms": 0.21870424908896285,
+          "across_city_std_ms": 0.0047985004972277544,
+          "min_city_ms": 0.2112621876100699,
+          "max_city_ms": 0.22456213107539547,
+          "n_cities": 5,
+          "peak_decision_mb": 0.00048828125,
+          "max_city_peak_decision_mb": 0.00048828125,
+          "per_city": {
+            "riga": {
+              "mean_ms": 0.21869777080913386,
+              "across_repeat_std_ms": 0.0073487460495771425,
+              "within_repeat_std_ms": 0.36023188580001647,
+              "median_ms": 0.1947412577768167,
+              "p95_ms": 0.20526214502751827,
+              "mean_ms_per_env": 0.21869777080913386,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5001
+            },
+            "edmonton": {
+              "mean_ms": 0.2112621876100699,
+              "across_repeat_std_ms": 0.04006556506030517,
+              "within_repeat_std_ms": 0.29780199872087665,
+              "median_ms": 0.19541646664341292,
+              "p95_ms": 0.20563934619228044,
+              "mean_ms_per_env": 0.2112621876100699,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5612
+            },
+            "rosario": {
+              "mean_ms": 0.2160236725790633,
+              "across_repeat_std_ms": 0.01679652005584371,
+              "within_repeat_std_ms": 0.4611374591664829,
+              "median_ms": 0.19600785647829375,
+              "p95_ms": 0.2055141298721234,
+              "mean_ms_per_env": 0.2160236725790633,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 6419
+            },
+            "colombo": {
+              "mean_ms": 0.22456213107539547,
+              "across_repeat_std_ms": 0.04991050345387299,
+              "within_repeat_std_ms": 0.42051344687935344,
+              "median_ms": 0.194369504849116,
+              "p95_ms": 0.20228500167528787,
+              "mean_ms_per_env": 0.22456213107539547,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 7372
+            },
+            "glasgow": {
+              "mean_ms": 0.2229754833711518,
+              "across_repeat_std_ms": 0.033525348735106396,
+              "within_repeat_std_ms": 0.2583992325337409,
+              "median_ms": 0.19766778374711672,
+              "p95_ms": 0.24551241658627987,
+              "mean_ms_per_env": 0.2229754833711518,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 9752
+            }
+          },
+          "mean_ms_per_env": 0.21870424908896285
+        }
+      },
+      "10v10": {
+        "Factorized Soft-SPD": {
+          "mean_ms": 0.38874926769898993,
+          "across_city_std_ms": 0.018172691191717712,
+          "min_city_ms": 0.36143934664626914,
+          "max_city_ms": 0.417800566388501,
+          "n_cities": 5,
+          "peak_decision_mb": 0.00048828125,
+          "max_city_peak_decision_mb": 0.00048828125,
+          "per_city": {
+            "riga": {
+              "mean_ms": 0.38849954389863545,
+              "across_repeat_std_ms": 0.08677985443360618,
+              "within_repeat_std_ms": 0.5690595500265619,
+              "median_ms": 0.3428167353073756,
+              "p95_ms": 0.3624451346695423,
+              "mean_ms_per_env": 0.38849954389863545,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5001
+            },
+            "edmonton": {
+              "mean_ms": 0.417800566388501,
+              "across_repeat_std_ms": 0.05367840910387427,
+              "within_repeat_std_ms": 0.7554126775512087,
+              "median_ms": 0.33754824350277585,
+              "p95_ms": 0.36370746480921906,
+              "mean_ms_per_env": 0.417800566388501,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5612
+            },
+            "rosario": {
+              "mean_ms": 0.39349201549258495,
+              "across_repeat_std_ms": 0.04067557147001699,
+              "within_repeat_std_ms": 0.6106815636056219,
+              "median_ms": 0.3671208396553993,
+              "p95_ms": 0.397227347518007,
+              "mean_ms_per_env": 0.39349201549258495,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 6419
+            },
+            "colombo": {
+              "mean_ms": 0.38251486606895924,
+              "across_repeat_std_ms": 0.07609156805973934,
+              "within_repeat_std_ms": 0.5456088481200606,
+              "median_ms": 0.3126550776263078,
+              "p95_ms": 0.3653499763458967,
+              "mean_ms_per_env": 0.38251486606895924,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 7372
+            },
+            "glasgow": {
+              "mean_ms": 0.36143934664626914,
+              "across_repeat_std_ms": 0.043294065993532437,
+              "within_repeat_std_ms": 0.34060980466892105,
+              "median_ms": 0.346931628882885,
+              "p95_ms": 0.37991018034517765,
+              "mean_ms_per_env": 0.36143934664626914,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 9752
+            }
+          },
+          "mean_ms_per_env": 0.38874926769898993
+        }
+      },
+      "20v20": {
+        "Factorized Soft-SPD": {
+          "mean_ms": 0.6124487974577479,
+          "across_city_std_ms": 0.027431702294196357,
+          "min_city_ms": 0.5892243381175729,
+          "max_city_ms": 0.6639230810105801,
+          "n_cities": 5,
+          "peak_decision_mb": 0.00048828125,
+          "max_city_peak_decision_mb": 0.00048828125,
+          "per_city": {
+            "riga": {
+              "mean_ms": 0.6639230810105801,
+              "across_repeat_std_ms": 0.14615835807287458,
+              "within_repeat_std_ms": 0.8202475796321536,
+              "median_ms": 0.519643227259318,
+              "p95_ms": 0.6780474912375212,
+              "mean_ms_per_env": 0.6639230810105801,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5001
+            },
+            "edmonton": {
+              "mean_ms": 0.5924690576891104,
+              "across_repeat_std_ms": 0.1184576954629487,
+              "within_repeat_std_ms": 0.6021847961937535,
+              "median_ms": 0.5748504772782326,
+              "p95_ms": 0.6549141524980465,
+              "mean_ms_per_env": 0.5924690576891104,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5612
+            },
+            "rosario": {
+              "mean_ms": 0.6166841472602552,
+              "across_repeat_std_ms": 0.14126246892682984,
+              "within_repeat_std_ms": 0.5812266473181388,
+              "median_ms": 0.5648404670258363,
+              "p95_ms": 0.6205289469410976,
+              "mean_ms_per_env": 0.6166841472602552,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 6419
+            },
+            "colombo": {
+              "mean_ms": 0.5892243381175729,
+              "across_repeat_std_ms": 0.12898047142795666,
+              "within_repeat_std_ms": 0.29759598074833665,
+              "median_ms": 0.6024775405724844,
+              "p95_ms": 0.6600146026660999,
+              "mean_ms_per_env": 0.5892243381175729,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 7372
+            },
+            "glasgow": {
+              "mean_ms": 0.5999433632112211,
+              "across_repeat_std_ms": 0.12854171617466653,
+              "within_repeat_std_ms": 0.26340130787193344,
+              "median_ms": 0.6151843505601088,
+              "p95_ms": 0.6791361297170321,
+              "mean_ms_per_env": 0.5999433632112211,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 9752
+            }
+          },
+          "mean_ms_per_env": 0.6124487974577479
+        }
+      },
+      "50v50": {
+        "Factorized Soft-SPD": {
+          "mean_ms": 1.305925391200516,
+          "across_city_std_ms": 0.07547614020966739,
+          "min_city_ms": 1.2238288587994044,
+          "max_city_ms": 1.4019924598849485,
+          "n_cities": 5,
+          "peak_decision_mb": 0.00048828125,
+          "max_city_peak_decision_mb": 0.00048828125,
+          "per_city": {
+            "riga": {
+              "mean_ms": 1.2238288587994044,
+              "across_repeat_std_ms": 0.307400155920829,
+              "within_repeat_std_ms": 0.2064575335758688,
+              "median_ms": 1.2941514141857624,
+              "p95_ms": 1.5110471285879612,
+              "mean_ms_per_env": 1.2238288587994044,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5001
+            },
+            "edmonton": {
+              "mean_ms": 1.2296732794493437,
+              "across_repeat_std_ms": 0.35807485471849093,
+              "within_repeat_std_ms": 0.33865711529569925,
+              "median_ms": 1.23953881363074,
+              "p95_ms": 1.5342142432928085,
+              "mean_ms_per_env": 1.2296732794493437,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5612
+            },
+            "rosario": {
+              "mean_ms": 1.2882776837795973,
+              "across_repeat_std_ms": 0.245473922561545,
+              "within_repeat_std_ms": 0.7373017755588256,
+              "median_ms": 1.2432457879185677,
+              "p95_ms": 1.4209456586589415,
+              "mean_ms_per_env": 1.2882776837795973,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 6419
+            },
+            "colombo": {
+              "mean_ms": 1.4019924598849485,
+              "across_repeat_std_ms": 0.4012385077877021,
+              "within_repeat_std_ms": 1.2370975344019177,
+              "median_ms": 1.2126004633804162,
+              "p95_ms": 3.95724019035697,
+              "mean_ms_per_env": 1.4019924598849485,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 7372
+            },
+            "glasgow": {
+              "mean_ms": 1.3858546740892859,
+              "across_repeat_std_ms": 0.3273523091425138,
+              "within_repeat_std_ms": 1.129066982083674,
+              "median_ms": 1.2825950980186462,
+              "p95_ms": 2.502085237453391,
+              "mean_ms_per_env": 1.3858546740892859,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 300,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 9752
+            }
+          },
+          "mean_ms_per_env": 1.305925391200516
+        }
+      }
+    },
+    "batch16": {
+      "3v5": {
+        "Factorized Soft-SPD": {
+          "mean_ms": 1.562267574792107,
+          "across_city_std_ms": 0.05348615294136275,
+          "min_city_ms": 1.4902420404056709,
+          "max_city_ms": 1.637972177316745,
+          "n_cities": 5,
+          "peak_decision_mb": 0.00048828125,
+          "max_city_peak_decision_mb": 0.00048828125,
+          "per_city": {
+            "riga": {
+              "mean_ms": 1.5289499300221603,
+              "across_repeat_std_ms": 0.003132352832769747,
+              "within_repeat_std_ms": 0.017060208579794945,
+              "median_ms": 1.526099940141042,
+              "p95_ms": 1.5595767957468827,
+              "mean_ms_per_env": 0.09555937062638502,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5001
+            },
+            "edmonton": {
+              "mean_ms": 1.5467909040550392,
+              "across_repeat_std_ms": 0.007785817216188118,
+              "within_repeat_std_ms": 0.0297159986190086,
+              "median_ms": 1.5399297699332237,
+              "p95_ms": 1.5860894694924355,
+              "mean_ms_per_env": 0.09667443150343995,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 5612
+            },
+            "rosario": {
+              "mean_ms": 1.6073828221609194,
+              "across_repeat_std_ms": 0.022134255502800092,
+              "within_repeat_std_ms": 0.08709382083372104,
+              "median_ms": 1.621782158811887,
+              "p95_ms": 1.6673656490941842,
+              "mean_ms_per_env": 0.10046142638505746,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 6419
+            },
+            "colombo": {
+              "mean_ms": 1.637972177316745,
+              "across_repeat_std_ms": 0.012721213715445278,
+              "within_repeat_std_ms": 0.03444044711842569,
+              "median_ms": 1.631850687166055,
+              "p95_ms": 1.6745784940818946,
+              "mean_ms_per_env": 0.10237326108229657,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 7372
+            },
+            "glasgow": {
+              "mean_ms": 1.4902420404056709,
+              "across_repeat_std_ms": 0.14856044333636242,
+              "within_repeat_std_ms": 0.10568702873765295,
+              "median_ms": 1.4338566300769646,
+              "p95_ms": 1.644575735554099,
+              "mean_ms_per_env": 0.09314012752535443,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00048828125,
+              "n_nodes": 9752
+            }
+          },
+          "mean_ms_per_env": 0.0976417234245067
+        }
+      },
+      "10v10": {
+        "Factorized Soft-SPD": {
+          "mean_ms": 4.756560685113072,
+          "across_city_std_ms": 0.09079750165463568,
+          "min_city_ms": 4.58329944871366,
+          "max_city_ms": 4.851509298508366,
+          "n_cities": 5,
+          "peak_decision_mb": 0.00146484375,
+          "max_city_peak_decision_mb": 0.00146484375,
+          "per_city": {
+            "riga": {
+              "mean_ms": 4.58329944871366,
+              "across_repeat_std_ms": 0.08617260960657792,
+              "within_repeat_std_ms": 0.5008909632700265,
+              "median_ms": 4.532314992199342,
+              "p95_ms": 4.760911610598366,
+              "mean_ms_per_env": 0.28645621554460377,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00146484375,
+              "n_nodes": 5001
+            },
+            "edmonton": {
+              "mean_ms": 4.7836884545783205,
+              "across_repeat_std_ms": 0.1263560552378558,
+              "within_repeat_std_ms": 1.0187067185323706,
+              "median_ms": 4.5708040706813335,
+              "p95_ms": 5.726434585327904,
+              "mean_ms_per_env": 0.29898052841114503,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00146484375,
+              "n_nodes": 5612
+            },
+            "rosario": {
+              "mean_ms": 4.851509298508366,
+              "across_repeat_std_ms": 0.06993836728242099,
+              "within_repeat_std_ms": 0.24206478946798005,
+              "median_ms": 4.794102317343156,
+              "p95_ms": 5.0296280688295765,
+              "mean_ms_per_env": 0.30321933115677285,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00146484375,
+              "n_nodes": 6419
+            },
+            "colombo": {
+              "mean_ms": 4.790530934308966,
+              "across_repeat_std_ms": 0.016634339681351615,
+              "within_repeat_std_ms": 0.1594674182866323,
+              "median_ms": 4.769974543402593,
+              "p95_ms": 4.914273647591472,
+              "mean_ms_per_env": 0.29940818339431036,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00146484375,
+              "n_nodes": 7372
+            },
+            "glasgow": {
+              "mean_ms": 4.77377528945605,
+              "across_repeat_std_ms": 0.009812466043435624,
+              "within_repeat_std_ms": 0.0646900972361253,
+              "median_ms": 4.770293676604827,
+              "p95_ms": 4.86544743180275,
+              "mean_ms_per_env": 0.2983609555910031,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00146484375,
+              "n_nodes": 9752
+            }
+          },
+          "mean_ms_per_env": 0.297285042819567
+        }
+      },
+      "20v20": {
+        "Factorized Soft-SPD": {
+          "mean_ms": 10.149165286372106,
+          "across_city_std_ms": 0.7080984289287231,
+          "min_city_ms": 9.030048654725155,
+          "max_city_ms": 11.030479557812214,
+          "n_cities": 5,
+          "peak_decision_mb": 0.00244140625,
+          "max_city_peak_decision_mb": 0.00244140625,
+          "per_city": {
+            "riga": {
+              "mean_ms": 9.830945540840426,
+              "across_repeat_std_ms": 0.34707717266224947,
+              "within_repeat_std_ms": 4.326864190711809,
+              "median_ms": 8.69814632460475,
+              "p95_ms": 21.58939161648353,
+              "mean_ms_per_env": 0.6144340963025267,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00244140625,
+              "n_nodes": 5001
+            },
+            "edmonton": {
+              "mean_ms": 11.030479557812214,
+              "across_repeat_std_ms": 0.17368921376263696,
+              "within_repeat_std_ms": 5.070323054496455,
+              "median_ms": 9.19746452321609,
+              "p95_ms": 23.563315750410155,
+              "mean_ms_per_env": 0.6894049723632634,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00244140625,
+              "n_nodes": 5612
+            },
+            "rosario": {
+              "mean_ms": 10.760369937246045,
+              "across_repeat_std_ms": 0.36815805403646523,
+              "within_repeat_std_ms": 4.251705812916794,
+              "median_ms": 9.334677830338478,
+              "p95_ms": 18.87935767881572,
+              "mean_ms_per_env": 0.6725231210778778,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00244140625,
+              "n_nodes": 6419
+            },
+            "colombo": {
+              "mean_ms": 10.093982741236687,
+              "across_repeat_std_ms": 0.28327247930762073,
+              "within_repeat_std_ms": 4.14351875386462,
+              "median_ms": 8.948080086459717,
+              "p95_ms": 19.473901406551395,
+              "mean_ms_per_env": 0.6308739213272929,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00244140625,
+              "n_nodes": 7372
+            },
+            "glasgow": {
+              "mean_ms": 9.030048654725155,
+              "across_repeat_std_ms": 0.13114173684065633,
+              "within_repeat_std_ms": 0.7716088450252393,
+              "median_ms": 8.85530048981309,
+              "p95_ms": 9.408916486427188,
+              "mean_ms_per_env": 0.5643780409203222,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00244140625,
+              "n_nodes": 9752
+            }
+          },
+          "mean_ms_per_env": 0.6343228303982567
+        }
+      },
+      "50v50": {
+        "Factorized Soft-SPD": {
+          "mean_ms": 25.94190146960318,
+          "across_city_std_ms": 0.5623223187914016,
+          "min_city_ms": 24.92711399992307,
+          "max_city_ms": 26.492878220354516,
+          "n_cities": 5,
+          "peak_decision_mb": 0.00634765625,
+          "max_city_peak_decision_mb": 0.00634765625,
+          "per_city": {
+            "riga": {
+              "mean_ms": 24.92711399992307,
+              "across_repeat_std_ms": 0.6727180430637406,
+              "within_repeat_std_ms": 7.7934597824489025,
+              "median_ms": 22.313875922312338,
+              "p95_ms": 43.806950096040964,
+              "mean_ms_per_env": 1.5579446249951918,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00634765625,
+              "n_nodes": 5001
+            },
+            "edmonton": {
+              "mean_ms": 26.044204756617546,
+              "across_repeat_std_ms": 0.39042103852128024,
+              "within_repeat_std_ms": 9.898987299984979,
+              "median_ms": 22.196148987859488,
+              "p95_ms": 46.67456510166327,
+              "mean_ms_per_env": 1.6277627972885966,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00634765625,
+              "n_nodes": 5612
+            },
+            "rosario": {
+              "mean_ms": 26.492878220354516,
+              "across_repeat_std_ms": 0.5736729449087344,
+              "within_repeat_std_ms": 9.170324261666314,
+              "median_ms": 23.291684687137604,
+              "p95_ms": 46.235598251223564,
+              "mean_ms_per_env": 1.6558048887721573,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00634765625,
+              "n_nodes": 6419
+            },
+            "colombo": {
+              "mean_ms": 26.415787568936747,
+              "across_repeat_std_ms": 0.589169564105381,
+              "within_repeat_std_ms": 10.212163923748875,
+              "median_ms": 22.78273630266388,
+              "p95_ms": 49.87768965462843,
+              "mean_ms_per_env": 1.6509867230585467,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00634765625,
+              "n_nodes": 7372
+            },
+            "glasgow": {
+              "mean_ms": 25.829522802184027,
+              "across_repeat_std_ms": 0.8387461617477792,
+              "within_repeat_std_ms": 10.477916182552342,
+              "median_ms": 22.546614209810894,
+              "p95_ms": 50.98031039039294,
+              "mean_ms_per_env": 1.6143451751365017,
+              "n_repeats": 3,
+              "n_decisions_per_repeat": 100,
+              "peak_decision_mb": 0.00634765625,
+              "n_nodes": 9752
+            }
+          },
+          "mean_ms_per_env": 1.6213688418501988
+        }
+      }
+    }
+  }
+}

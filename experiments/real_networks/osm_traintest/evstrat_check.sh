@@ -15,7 +15,9 @@ cd "$(dirname "$0")/../../.."
 export PYTHONUNBUFFERED=1
 
 FT=experiments/real_networks/dataset_finaltest/small
-PC=/data/zdw/ft_cache/small_pool
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
+PC="$FT_CACHE_ROOT/small_pool"
 OUT=experiments/real_networks/osm_traintest/results_fresh
 
 run_cell() {  # $1 gpu  $2 strategy  $3 seed  $4 strats

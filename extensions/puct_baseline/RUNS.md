@@ -35,7 +35,14 @@ sims/move and ms/move alongside any capture numbers.
   and leaf evaluation remain heuristic.  Anchor-free and anchor-feature
   checkpoints retain their own observation frames.
 - `benchmark_policy_latency.py` — matched batch-one decision latency for
-  Soft-SPD, AS-MAT, AS-GNN, PUCT-H, and both neural-root hybrids.
+  Soft-SPD, AS-MAT, AS-GNN, PUCT-H, and both neural-root hybrids, swept over
+  the three graph scales at the trained 3v5 composition.
+- `benchmark_team_grid.py` / `summarize_team_grid.py` — the team-size
+  counterpart: same batch-one protocol, graph tier held at Large, composition
+  swept from 3v5 to 50v50 over five cities, two batch regimes, and peak
+  per-decision device memory. Feeds main-paper `tab:team-cost`.
+- `benchmark_team_latency.py` — single-city precursor of the grid, kept as an
+  independent cross-check of the 3v5 and 50v50 cells.
 - `run_gnn_root_finaltest.sh` / `summarize_gnn_root_finaltest.py` —
   validation-frozen five-training-seed AS-GNN+PUCT-H final-test campaign and
   hierarchical paired statistics.
@@ -653,7 +660,62 @@ GPU=1 ./extensions/puct_baseline/run_large_team_diagnostic.sh
 `results/large_team_diagnostic.json` stores the protocol, weighted root-space
 statistics, PUCT-H metrics, and same-city AS-GNN context.
 
-## 2026-07-22 matched decision latency (DONE)
+## 2026-07-28 team-size inference cost, and a device correction (DONE)
+
+**Provenance bug found first.** `results/policy_latency.json` behind the old
+main-paper latency table had been regenerated with `device=cpu` (no CUDA
+visible), while its caption claimed "one CPU thread or one RTX 5090". The old
+GPU run recorded in the 2026-07-22 entry below was the intended protocol. The
+CPU file is archived as `results/superseded_cpu_policy_latency.json`; the
+canonical JSON is now the GPU re-run. Every learned row changed, and AS-GNN
+changed most (Large 9.82 CPU vs 1.95 GPU), because a batch-one decision on a
+5090 is dominated by kernel launches rather than by graph arithmetic. The
+2026-07-25 verification pass had checked paper numbers against this JSON but
+not the JSON's device against the caption.
+
+**New measurement.** `benchmark_team_grid.py` sweeps the composition instead of
+the graph scale, at the Large tier, over five final-test cities spanning
+n=5001 to n=9752, batch one, three trajectories of 300 decisions per city.
+
+| method | 3v5 | 10v10 | 20v20 | 50v50 | 50v50/3v5 |
+|---|---:|---:|---:|---:|---:|
+| AS-GNN | 1.79 | 1.70 | 1.79 | 1.75 | 1.0x |
+| AS-MAT (enc-dec) | 1.30 | 1.23 | 1.32 | 1.33 | 1.0x |
+| AS-MAT (joint), grouped | 5.07 | 7.38 | 8.29 | 8.62 | 1.7x |
+| AS-MAT (joint), native | 4.46 | 12.52 | 23.89 | 58.66 | 13.1x |
+| Factorized Soft-SPD | 0.22 | 0.39 | 0.61 | 1.31 | 6.0x |
+
+Across-city std stays at 0.06-0.66 ms and across-trajectory std at 0.07-1.3 ms.
+Native autoregressive decoding costs about 1.15 ms per pursuer, matching the m
+sequential actor passes of Section IV-C; group decoding removes that term and
+what remains is the NumPy partition, not the network.
+
+Peak per-decision memory carries the other axis, which latency hides at batch
+one. AS-GNN allocates 21.9 MiB at every composition but 16.1 to 30.7 MiB across
+the five cities, so it is sized by the graph. The Transformer instances
+allocate identically on every city (0.7 MiB at 3v5, 14.5 at 50v50 for enc-dec)
+and grow only with the team. At 50v50 enc-dec still allocates less than AS-GNN
+does at 3v5.
+
+At batch 16 the graph term also reaches latency: AS-GNN rises 3.65 to 7.88 ms
+across the same cities (memory 252 to 492 MiB) while enc-dec stays near 1.3 ms
+and 11.8 MiB. Native joint barely changes from batch one (58.7 to 71.3 ms), so
+its cost is bound by sequential depth rather than throughput.
+
+Compute: 25 min for the four learned rows plus 4 min for the reference row, one
+RTX 5090, about 0.5 GPU-hours including the Table-2 re-run. Data in
+`results/team_latency_grid_{gpu,ref}.json`; the earlier single-city file
+`results/team_policy_latency.json` reproduces the 3v5 and 50v50 cells.
+
+Paper: the old main-text latency table was removed, its rows folded into
+supplement `tab:decision-latency`, and the team-size table added as main-paper
+`tab:team-cost` beside `tab:bigteam`.
+
+## 2026-07-22 matched decision latency (DONE, table superseded)
+
+The numbers below come from the first GPU run of that day and were never
+refreshed. Use the 2026-07-28 entry and the current
+`results/policy_latency.json` for the paper values.
 
 `benchmark_policy_latency.py` times batch-one decisions on one median-node
 final-test city per tier after 20 warm-up steps.  Each method follows its own

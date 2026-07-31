@@ -5,11 +5,13 @@
 # stage skips when its checkpoint AND eval JSON already exist, so a restart
 # wastes no work. GPU 2 only.
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../.."
 export CUDA_VISIBLE_DEVICES=2 PYTHONUNBUFFERED=1
 RS=extensions/encdec_aiayn/results_ft
 FT=experiments/real_networks/dataset_finaltest
-SMALL_CACHE=/data/zdw/ft_cache/small_pool
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
+SMALL_CACHE="$FT_CACHE_ROOT/small_pool"
 
 train_eval() {  # $1=save_dir  $2=out_json  shift2=train flags
   local ck="$1" out="$2"; shift 2

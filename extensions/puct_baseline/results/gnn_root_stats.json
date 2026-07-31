@@ -1,0 +1,1125 @@
+{
+  "protocol": {
+    "evaluation_dataset": "experiments/real_networks/dataset_finaltest",
+    "validation_frozen": {
+      "neural_weight": 0.75,
+      "neural_temperature": 1.0,
+      "root_temperature": 0.7,
+      "simulations": 512
+    },
+    "training_seeds": [
+      0,
+      1,
+      3,
+      42,
+      99
+    ],
+    "n_boot": 100000,
+    "bootstrap_seed": 17,
+    "rate_units": "fraction",
+    "bootstrap": "cities paired in every comparison; matched episodes paired when both rows retain raw arrays; direct AS-GNN comparison uses city means because its historical file has no episode arrays"
+  },
+  "scales": {
+    "small": {
+      "methods": {
+        "AS-GNN": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.9998046875,
+            "seed_std": 0.0003906250000000001,
+            "per_seed": [
+              0.9990234375,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9998828124999999,
+            "seed_std": 0.00023437500000000888,
+            "per_seed": [
+              0.9994140625,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "length": {
+            "mean": 54.523053125000004,
+            "seed_std": 0.4497890500131354,
+            "per_seed": [
+              55.097687500000006,
+              54.730515625,
+              53.969687500000006,
+              54.017578125,
+              54.799796875
+            ]
+          }
+        },
+        "AS-GNN+PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 1.0,
+            "seed_std": 0.0,
+            "per_seed": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "capture_rate": {
+            "mean": 1.0,
+            "seed_std": 0.0,
+            "per_seed": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "length": {
+            "mean": 53.041796875,
+            "seed_std": 0.4365085375672974,
+            "per_seed": [
+              52.2685546875,
+              53.119140625,
+              53.4677734375,
+              53.4326171875,
+              52.9208984375
+            ]
+          }
+        },
+        "AS-MAT+PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.9984375,
+            "seed_std": 0.0017026948998205755,
+            "per_seed": [
+              1.0,
+              0.9990234375,
+              0.9990234375,
+              0.9951171875,
+              0.9990234375
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9993749999999999,
+            "seed_std": 0.0006921892635417671,
+            "per_seed": [
+              1.0,
+              0.999609375,
+              0.9998046875,
+              0.998046875,
+              0.9994140625
+            ]
+          },
+          "length": {
+            "mean": 59.09375,
+            "seed_std": 0.9462980319169859,
+            "per_seed": [
+              58.6337890625,
+              59.6689453125,
+              57.458984375,
+              60.0859375,
+              59.62109375
+            ]
+          }
+        },
+        "PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 1.0,
+            "seed_std": 0.0,
+            "per_seed": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "capture_rate": {
+            "mean": 1.0,
+            "seed_std": 0.0,
+            "per_seed": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "length": {
+            "mean": 86.541015625,
+            "seed_std": 0.557176619683975,
+            "per_seed": [
+              85.95703125,
+              86.2783203125,
+              86.509765625,
+              87.5947265625,
+              86.365234375
+            ]
+          },
+          "seeds": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        }
+      },
+      "hybrid_timing": {
+        "plan_ms_per_environment_move_mean": 3.4420143749999994,
+        "network_ms_per_16_environment_batch_mean": 0.8183065625000001,
+        "per_training_seed": [
+          [
+            3.34261875,
+            0.6939390625000004
+          ],
+          [
+            3.506907812499999,
+            0.8799796874999999
+          ],
+          [
+            3.552185937499999,
+            0.8662687500000001
+          ],
+          [
+            3.30090625,
+            0.74528125
+          ],
+          [
+            3.507453124999999,
+            0.9060640624999997
+          ]
+        ]
+      },
+      "comparisons": [
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "full_clear",
+          "delta_a_minus_b": 0.0001953125000000444,
+          "ci95": [
+            0.0,
+            0.0011718750000000444
+          ],
+          "city_positive": 1,
+          "city_ties": 63,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "capture_rate",
+          "delta_a_minus_b": 0.00011718750000011546,
+          "ci95": [
+            0.0,
+            0.0007031250000000266
+          ],
+          "city_positive": 1,
+          "city_ties": 63,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "length",
+          "delta_a_minus_b": -1.4812562500000013,
+          "ci95": [
+            -2.6424094531249946,
+            -0.33903246093749423
+          ],
+          "city_positive": 16,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "full_clear",
+          "delta_a_minus_b": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "city_positive": 0,
+          "city_ties": 64,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "capture_rate",
+          "delta_a_minus_b": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "city_positive": 0,
+          "city_ties": 64,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "length",
+          "delta_a_minus_b": -33.49921875,
+          "ci95": [
+            -37.6039306640625,
+            -29.591787109375
+          ],
+          "city_positive": 0,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "full_clear",
+          "delta_a_minus_b": 0.0015625000000000222,
+          "ci95": [
+            0.0,
+            0.004687499999999956
+          ],
+          "city_positive": 8,
+          "city_ties": 56,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "capture_rate",
+          "delta_a_minus_b": 0.0006250000000000977,
+          "ci95": [
+            0.0,
+            0.002031249999999929
+          ],
+          "city_positive": 8,
+          "city_ties": 56,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "length",
+          "delta_a_minus_b": -6.051953124999997,
+          "ci95": [
+            -8.129692382812495,
+            -4.163471679687502
+          ],
+          "city_positive": 2,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        }
+      ]
+    },
+    "medium": {
+      "methods": {
+        "AS-GNN": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.9984375,
+            "seed_std": 0.001324673824829154,
+            "per_seed": [
+              0.9990234375,
+              0.9990234375,
+              0.998046875,
+              0.99609375,
+              1.0
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.998828125,
+            "seed_std": 0.0009243874661093094,
+            "per_seed": [
+              0.99921875,
+              0.99921875,
+              0.9984375,
+              0.997265625,
+              1.0
+            ]
+          },
+          "length": {
+            "mean": 131.77560625,
+            "seed_std": 3.8667407650098675,
+            "per_seed": [
+              134.377859375,
+              127.576203125,
+              126.94440625,
+              136.771546875,
+              133.208015625
+            ]
+          }
+        },
+        "AS-GNN+PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.9966796875,
+            "seed_std": 0.0017026948998205757,
+            "per_seed": [
+              0.99609375,
+              1.0,
+              0.99609375,
+              0.9951171875,
+              0.99609375
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9975781250000001,
+            "seed_std": 0.001269381000724358,
+            "per_seed": [
+              0.9970703125,
+              1.0,
+              0.9970703125,
+              0.9962890625,
+              0.9974609375000001
+            ]
+          },
+          "length": {
+            "mean": 119.489453125,
+            "seed_std": 1.9209825282655144,
+            "per_seed": [
+              121.525390625,
+              117.30078125,
+              117.7255859375,
+              121.958984375,
+              118.9365234375
+            ]
+          }
+        },
+        "AS-MAT+PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.9978515625,
+            "seed_std": 0.0012955565587325782,
+            "per_seed": [
+              0.9970703125,
+              0.99609375,
+              1.0,
+              0.998046875,
+              0.998046875
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9989453124999998,
+            "seed_std": 0.0006489549892904886,
+            "per_seed": [
+              0.9986328124999999,
+              0.998046875,
+              1.0,
+              0.998828125,
+              0.99921875
+            ]
+          },
+          "length": {
+            "mean": 126.83515625,
+            "seed_std": 3.9411256307281826,
+            "per_seed": [
+              128.7099609375,
+              128.28515625,
+              119.16015625,
+              127.654296875,
+              130.3662109375
+            ]
+          }
+        },
+        "PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.9841796875,
+            "seed_std": 0.002649347649658308,
+            "per_seed": [
+              0.9814453125,
+              0.9833984375,
+              0.9833984375,
+              0.9892578125,
+              0.9833984375
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9930468749999999,
+            "seed_std": 0.0014750943428515054,
+            "per_seed": [
+              0.9919921875,
+              0.9931640625,
+              0.99140625,
+              0.995703125,
+              0.99296875
+            ]
+          },
+          "length": {
+            "mean": 196.173828125,
+            "seed_std": 2.4034825648069624,
+            "per_seed": [
+              199.15625,
+              199.015625,
+              193.875,
+              193.9560546875,
+              194.8662109375
+            ]
+          },
+          "seeds": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        }
+      },
+      "hybrid_timing": {
+        "plan_ms_per_environment_move_mean": 4.431064062500001,
+        "network_ms_per_16_environment_batch_mean": 0.8567128125,
+        "per_training_seed": [
+          [
+            4.300996875,
+            0.7780140625
+          ],
+          [
+            4.5274828125,
+            0.8910015625
+          ],
+          [
+            4.523443749999999,
+            0.8995578124999997
+          ],
+          [
+            4.292517187500001,
+            0.8195421875000002
+          ],
+          [
+            4.510879687500002,
+            0.8954484374999999
+          ]
+        ]
+      },
+      "comparisons": [
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "full_clear",
+          "delta_a_minus_b": -0.0017578124999999556,
+          "ci95": [
+            -0.0048828125,
+            0.0011718750000000444
+          ],
+          "city_positive": 4,
+          "city_ties": 49,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "capture_rate",
+          "delta_a_minus_b": -0.0012499999999998623,
+          "ci95": [
+            -0.003671875000000213,
+            0.0010156249999999645
+          ],
+          "city_positive": 4,
+          "city_ties": 49,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "length",
+          "delta_a_minus_b": -12.286153125000013,
+          "ci95": [
+            -15.961744023437497,
+            -8.706336171875018
+          ],
+          "city_positive": 8,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "full_clear",
+          "delta_a_minus_b": 0.012500000000000067,
+          "ci95": [
+            0.004101562500000044,
+            0.02207031249999991
+          ],
+          "city_positive": 27,
+          "city_ties": 33,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "capture_rate",
+          "delta_a_minus_b": 0.004531250000000209,
+          "ci95": [
+            -0.00011718750000011546,
+            0.009414062499999987
+          ],
+          "city_positive": 28,
+          "city_ties": 29,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "length",
+          "delta_a_minus_b": -76.684375,
+          "ci95": [
+            -86.7203515625,
+            -67.06326171875
+          ],
+          "city_positive": 0,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "full_clear",
+          "delta_a_minus_b": -0.0011718749999999334,
+          "ci95": [
+            -0.005859375,
+            0.0031250000000000444
+          ],
+          "city_positive": 6,
+          "city_ties": 48,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "capture_rate",
+          "delta_a_minus_b": -0.0013671874999999778,
+          "ci95": [
+            -0.004804687500000071,
+            0.0013671874999998668
+          ],
+          "city_positive": 5,
+          "city_ties": 47,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "length",
+          "delta_a_minus_b": -7.345703125,
+          "ci95": [
+            -12.699248046874999,
+            -1.7974462890624952
+          ],
+          "city_positive": 13,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        }
+      ]
+    },
+    "large": {
+      "methods": {
+        "AS-GNN": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.7951171875,
+            "seed_std": 0.06674831476834499,
+            "per_seed": [
+              0.7060546875,
+              0.890625,
+              0.8408203125,
+              0.7392578125,
+              0.798828125
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9077734375000001,
+            "seed_std": 0.03367799212126981,
+            "per_seed": [
+              0.860546875,
+              0.9521484375,
+              0.9265625,
+              0.8775390625,
+              0.9220703125
+            ]
+          },
+          "length": {
+            "mean": 330.94705624999995,
+            "seed_std": 20.224170364921655,
+            "per_seed": [
+              356.8905625,
+              305.324140625,
+              310.116234375,
+              347.169921875,
+              335.234421875
+            ]
+          }
+        },
+        "AS-GNN+PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.89765625,
+            "seed_std": 0.04450125771791807,
+            "per_seed": [
+              0.830078125,
+              0.9423828125,
+              0.927734375,
+              0.859375,
+              0.9287109375
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9348046875000001,
+            "seed_std": 0.0279566903993648,
+            "per_seed": [
+              0.8929687500000001,
+              0.9609375,
+              0.9552734375,
+              0.9095703125,
+              0.9552734374999999
+            ]
+          },
+          "length": {
+            "mean": 257.0134765625,
+            "seed_std": 23.029996628423554,
+            "per_seed": [
+              287.83984375,
+              228.5654296875,
+              237.841796875,
+              279.2626953125,
+              251.5576171875
+            ]
+          }
+        },
+        "AS-MAT+PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.92734375,
+            "seed_std": 0.03725096344181919,
+            "per_seed": [
+              0.8603515625,
+              0.9404296875,
+              0.9736328125,
+              0.9384765625,
+              0.923828125
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9624218749999999,
+            "seed_std": 0.0198845391563631,
+            "per_seed": [
+              0.9279296875,
+              0.9761718749999999,
+              0.9867187500000001,
+              0.9615234375,
+              0.959765625
+            ]
+          },
+          "length": {
+            "mean": 255.84375,
+            "seed_std": 20.68505045515126,
+            "per_seed": [
+              286.0908203125,
+              254.353515625,
+              223.396484375,
+              248.671875,
+              266.7060546875
+            ]
+          }
+        },
+        "PUCT-H": {
+          "n_seeds": 5,
+          "n_cities": 64,
+          "full_clear": {
+            "mean": 0.8890625,
+            "seed_std": 0.005226206312601426,
+            "per_seed": [
+              0.8916015625,
+              0.8818359375,
+              0.89453125,
+              0.8935546875,
+              0.8837890625
+            ]
+          },
+          "capture_rate": {
+            "mean": 0.9461328124999999,
+            "seed_std": 0.004140256469448802,
+            "per_seed": [
+              0.9517578125,
+              0.9392578125,
+              0.9478515625,
+              0.947265625,
+              0.94453125
+            ]
+          },
+          "length": {
+            "mean": 300.084375,
+            "seed_std": 2.4246472131583117,
+            "per_seed": [
+              298.93359375,
+              297.6650390625,
+              303.9462890625,
+              301.84375,
+              298.033203125
+            ]
+          },
+          "seeds": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        }
+      },
+      "hybrid_timing": {
+        "plan_ms_per_environment_move_mean": 4.945661250000001,
+        "network_ms_per_16_environment_batch_mean": 0.91520875,
+        "per_training_seed": [
+          [
+            4.973421875000001,
+            0.9092921875
+          ],
+          [
+            4.922159375000001,
+            0.913603125
+          ],
+          [
+            4.855937500000001,
+            0.9126015624999998
+          ],
+          [
+            5.062026562499999,
+            0.9232015624999999
+          ],
+          [
+            4.9147609375,
+            0.9173453125000002
+          ]
+        ]
+      },
+      "comparisons": [
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "full_clear",
+          "delta_a_minus_b": 0.1025390625,
+          "ci95": [
+            0.058789062500000044,
+            0.1498046875000001
+          ],
+          "city_positive": 43,
+          "city_ties": 4,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "capture_rate",
+          "delta_a_minus_b": 0.02703124999999995,
+          "ci95": [
+            0.009804687500000187,
+            0.04582031250000007
+          ],
+          "city_positive": 38,
+          "city_ties": 4,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - AS-GNN",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-GNN",
+          "metric": "length",
+          "delta_a_minus_b": -73.93357968749996,
+          "ci95": [
+            -84.72391304687501,
+            -64.07984261718748
+          ],
+          "city_positive": 1,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": true,
+          "paired_episodes_within_city": false,
+          "finest_common_unit": "city mean",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "full_clear",
+          "delta_a_minus_b": 0.008593750000000067,
+          "ci95": [
+            -0.043950195312499926,
+            0.056640625
+          ],
+          "city_positive": 24,
+          "city_ties": 10,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "capture_rate",
+          "delta_a_minus_b": -0.011328124999999911,
+          "ci95": [
+            -0.04335937500000009,
+            0.017148437500000058
+          ],
+          "city_positive": 22,
+          "city_ties": 1,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - PUCT-H",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "PUCT-H",
+          "metric": "length",
+          "delta_a_minus_b": -43.070898437500034,
+          "ci95": [
+            -65.89455078125003,
+            -18.263710937500047
+          ],
+          "city_positive": 10,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "full_clear",
+          "delta_a_minus_b": -0.029687499999999978,
+          "ci95": [
+            -0.08554687500000002,
+            0.025585937500000044
+          ],
+          "city_positive": 15,
+          "city_ties": 6,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "capture_rate",
+          "delta_a_minus_b": -0.027617187500000084,
+          "ci95": [
+            -0.06218750000000017,
+            0.005078124999999933
+          ],
+          "city_positive": 16,
+          "city_ties": 1,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        },
+        {
+          "comparison": "GNN-Hybrid - MAT-Hybrid",
+          "method_a": "AS-GNN+PUCT-H",
+          "method_b": "AS-MAT+PUCT-H",
+          "metric": "length",
+          "delta_a_minus_b": 1.1697265624999886,
+          "ci95": [
+            -26.644140625000006,
+            29.571689453124964
+          ],
+          "city_positive": 31,
+          "city_ties": 0,
+          "n_cities": 64,
+          "paired_seeds": false,
+          "paired_episodes_within_city": true,
+          "finest_common_unit": "matched-start episode within city",
+          "n_episodes_per_city": 16,
+          "n_seeds_a": 5,
+          "n_seeds_b": 5
+        }
+      ]
+    }
+  }
+}

@@ -4,11 +4,13 @@
 # Table-4 protocol (Small final-test + --gen). Resume-safe: skips any seed
 # whose ckpt AND eval JSON already exist. GPU 2 only.
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../.."
 export CUDA_VISIBLE_DEVICES=2 PYTHONUNBUFFERED=1
 RS=extensions/encdec_aiayn/results_ft
 FT=experiments/real_networks/dataset_finaltest
-SMALL_CACHE=/data/zdw/ft_cache/small_pool
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
+SMALL_CACHE="$FT_CACHE_ROOT/small_pool"
 
 for sd in 42 99; do
   ck=checkpoints/osm_aiayn_absmin_s${sd}

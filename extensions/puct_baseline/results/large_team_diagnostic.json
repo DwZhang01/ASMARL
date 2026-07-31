@@ -1,0 +1,143 @@
+{
+  "protocol": {
+    "dataset": "final-test Large",
+    "city_subset": "first 8 manifest cities",
+    "puct_episodes_per_city": 4,
+    "asgnn_episodes_per_city": 16,
+    "comparison_status": "same-city context, not episode-paired"
+  },
+  "rows": [
+    {
+      "composition": "5v5",
+      "PUCT-H": {
+        "planner_seed": 0,
+        "n_cities": 8,
+        "full_clear_mean": 1.0,
+        "capture_rate_mean": 1.0,
+        "mean_length": 193.3125,
+        "plan_ms_mean_weighted": 5.7735119624959585,
+        "root_calls": 6186,
+        "mean_full_actions_log10": 3.2953619449527958,
+        "max_full_actions_log10": 5.033423755486949,
+        "mean_precap_actions_log10": 1.505149978319884,
+        "max_precap_actions_log10": 1.505149978319906,
+        "mean_retained_actions": 32.0,
+        "geomean_coverage_log10": -1.790211966632892,
+        "min_coverage_log10": -3.528273777167043,
+        "joint_builder": "exact-progressive-top-M",
+        "max_joint": 64,
+        "sims_per_move": 512
+      },
+      "AS-GNN_context": {
+        "n_training_seeds": 5,
+        "n_cities": 8,
+        "episodes_per_city": 16,
+        "full_clear_mean": 0.98125,
+        "full_clear_seed_std": 0.018879759333741516,
+        "capture_rate_mean": 0.9928125,
+        "capture_rate_seed_std": 0.007818747501997993,
+        "mean_length": 212.901575,
+        "length_seed_std": 13.826669214917588
+      }
+    },
+    {
+      "composition": "10v10",
+      "PUCT-H": {
+        "planner_seed": 0,
+        "n_cities": 8,
+        "full_clear_mean": 0.75,
+        "capture_rate_mean": 0.953125,
+        "mean_length": 299.03125,
+        "plan_ms_mean_weighted": 14.25791482913575,
+        "root_calls": 9569,
+        "mean_full_actions_log10": 6.633386235737951,
+        "max_full_actions_log10": 9.810053643603343,
+        "mean_precap_actions_log10": 3.0102999566397637,
+        "max_precap_actions_log10": 3.010299956639812,
+        "mean_retained_actions": 64.0,
+        "geomean_coverage_log10": -4.827206261754139,
+        "min_coverage_log10": -8.003873669619455,
+        "joint_builder": "exact-progressive-top-M",
+        "max_joint": 64,
+        "sims_per_move": 512
+      },
+      "AS-GNN_context": {
+        "n_training_seeds": 5,
+        "n_cities": 8,
+        "episodes_per_city": 16,
+        "full_clear_mean": 0.9859375,
+        "full_clear_seed_std": 0.021194781197266463,
+        "capture_rate_mean": 0.9971875000000001,
+        "capture_rate_seed_std": 0.0045446998663278065,
+        "mean_length": 222.60790000000003,
+        "length_seed_std": 26.895117809674126
+      }
+    },
+    {
+      "composition": "20v20",
+      "PUCT-H": {
+        "planner_seed": 0,
+        "n_cities": 8,
+        "full_clear_mean": 0.21875,
+        "capture_rate_mean": 0.7250000000000001,
+        "mean_length": 454.5625,
+        "plan_ms_mean_weighted": 45.5956373573491,
+        "root_calls": 14546,
+        "mean_full_actions_log10": 13.186860093328939,
+        "max_full_actions_log10": 22.975189683470628,
+        "mean_precap_actions_log10": 6.020599913279523,
+        "max_precap_actions_log10": 6.020599913279624,
+        "mean_retained_actions": 64.0,
+        "geomean_coverage_log10": -11.380680119345083,
+        "min_coverage_log10": -21.16900970948674,
+        "joint_builder": "exact-progressive-top-M",
+        "max_joint": 64,
+        "sims_per_move": 512
+      },
+      "AS-GNN_context": {
+        "n_training_seeds": 5,
+        "n_cities": 8,
+        "episodes_per_city": 16,
+        "full_clear_mean": 0.9796875,
+        "full_clear_seed_std": 0.040625,
+        "capture_rate_mean": 0.99453125,
+        "capture_rate_seed_std": 0.0109375,
+        "mean_length": 230.47185,
+        "length_seed_std": 30.50532539946919
+      }
+    },
+    {
+      "composition": "50v50",
+      "PUCT-H": {
+        "planner_seed": 0,
+        "n_cities": 8,
+        "full_clear_mean": 0.0,
+        "capture_rate_mean": 0.5425,
+        "mean_length": 500.0,
+        "plan_ms_mean_weighted": 190.542125,
+        "root_calls": 16000,
+        "mean_full_actions_log10": 32.38480912934279,
+        "max_full_actions_log10": 44.42750062166091,
+        "mean_precap_actions_log10": 15.051499783199485,
+        "max_precap_actions_log10": 15.05149978319906,
+        "mean_retained_actions": 64.0,
+        "geomean_coverage_log10": -30.57862915535882,
+        "min_coverage_log10": -42.621320647677024,
+        "joint_builder": "exact-progressive-top-M",
+        "max_joint": 64,
+        "sims_per_move": 512
+      },
+      "AS-GNN_context": {
+        "n_training_seeds": 5,
+        "n_cities": 8,
+        "episodes_per_city": 16,
+        "full_clear_mean": 0.98125,
+        "full_clear_seed_std": 0.037500000000000006,
+        "capture_rate_mean": 0.99709375,
+        "capture_rate_seed_std": 0.005812499999999998,
+        "mean_length": 196.46565,
+        "length_seed_std": 40.85396511229051
+      }
+    }
+  ]
+}

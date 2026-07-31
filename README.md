@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/gallery/bigteam/sao_paulo_50v50_asgnn_s3.gif" width="62%" alt="AS-GNN 50v50 pursuit on the Sao Paulo road network">
+  <img src="assets/gallery/bigteam/sao_paulo_50v50_asgnn_s3.gif" width="68%" alt="AS-GNN 50v50 pursuit on the Sao Paulo road network">
 </p>
 <p align="center"><em>
 AS-GNN controlling 50 pursuers against 50 fleeing evaders on the S&atilde;o Paulo road network
@@ -105,56 +105,40 @@ use the paper's 3-pursuer / 5-evader setting.
 **Small examples — 298–567 vertices shown:** Adelaide · Guangzhou · Rio de Janeiro · Rotterdam
 
 <p align="center">
-  <img src="assets/gallery/small/adelaide_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Adelaide, 567 vertices">
-  <img src="assets/gallery/small/guangzhou_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Guangzhou, 298 vertices">
-  <img src="assets/gallery/small/rio_de_janeiro_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Rio de Janeiro, 309 vertices">
-  <img src="assets/gallery/small/rotterdam_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Small Rotterdam, 320 vertices">
+  <img src="assets/gallery/small/adelaide_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Small Adelaide, 567 vertices"><img src="assets/gallery/small/guangzhou_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Small Guangzhou, 298 vertices"><img src="assets/gallery/small/rio_de_janeiro_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Small Rio de Janeiro, 309 vertices"><img src="assets/gallery/small/rotterdam_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Small Rotterdam, 320 vertices">
 </p>
 <p align="center"><sub>Left to right: Adelaide (567) · Guangzhou (298) · Rio de Janeiro (309) · Rotterdam (320)</sub></p>
 
 **Medium examples — 2,141–2,631 vertices shown:** Alexandria · Austin · Busan · Curitiba
 
 <p align="center">
-  <img src="assets/gallery/medium/alexandria_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Alexandria, 2141 vertices">
-  <img src="assets/gallery/medium/austin_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Austin, 2229 vertices">
-  <img src="assets/gallery/medium/busan_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Busan, 2631 vertices">
-  <img src="assets/gallery/medium/curitiba_3v5_seed0_cap5.gif" width="24%" alt="AS-MAT 3v5 on Medium Curitiba, 2515 vertices">
+  <img src="assets/gallery/medium/alexandria_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Medium Alexandria, 2141 vertices"><img src="assets/gallery/medium/austin_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Medium Austin, 2229 vertices"><img src="assets/gallery/medium/busan_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Medium Busan, 2631 vertices"><img src="assets/gallery/medium/curitiba_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Medium Curitiba, 2515 vertices">
 </p>
 <p align="center"><sub>Left to right: Alexandria (2,141) · Austin (2,229) · Busan (2,631) · Curitiba (2,515)</sub></p>
 
 **Large examples — 5,795–9,473 vertices shown:** Calgary · Doha · Florence · Sapporo
 
 <p align="center">
-  <img src="assets/gallery/large/calgary_3v5_seed5_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Calgary, 5795 vertices">
-  <img src="assets/gallery/large/doha_3v5_seed1_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Doha, 9136 vertices">
-  <img src="assets/gallery/large/florence_3v5_seed12_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Florence, 6109 vertices">
-  <img src="assets/gallery/large/sapporo_3v5_seed13_cap5.gif" width="24%" alt="AS-MAT 3v5 on Large Sapporo, 9473 vertices">
+  <img src="assets/gallery/large/calgary_3v5_seed5_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Large Calgary, 5795 vertices"><img src="assets/gallery/large/doha_3v5_seed1_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Large Doha, 9136 vertices"><img src="assets/gallery/large/florence_3v5_seed12_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Large Florence, 6109 vertices"><img src="assets/gallery/large/sapporo_3v5_seed13_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Large Sapporo, 9473 vertices">
 </p>
 <p align="center"><sub>Left to right: Calgary (5,795) · Doha (9,136) · Florence (6,109) · Sapporo (9,473)</sub></p>
 
 ### One policy, changed team composition
 
-<table>
-  <tr>
-    <td align="center" width="25%"><img src="assets/gallery/compositions/valencia_3v1_seed9_cap1.gif" width="100%" alt="AS-MAT 3v1 on Valencia"><br><strong>3v1</strong></td>
-    <td align="center" width="25%"><img src="assets/gallery/compositions/valencia_3v5_seed0_cap5.gif" width="100%" alt="AS-MAT 3v5 on Valencia"><br><strong>3v5</strong></td>
-    <td align="center" width="25%"><img src="assets/gallery/compositions/valencia_3v7_seed0_cap7.gif" width="100%" alt="AS-MAT 3v7 on Valencia"><br><strong>3v7</strong></td>
-    <td align="center" width="25%"><img src="assets/gallery/compositions/valencia_5v5_seed0_cap5.gif" width="100%" alt="AS-MAT 5v5 on Valencia"><br><strong>5v5</strong></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/gallery/compositions/valencia_3v1_seed9_cap1.gif" width="24.5%" alt="AS-MAT 3v1 on Valencia"><img src="assets/gallery/compositions/valencia_3v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 3v5 on Valencia"><img src="assets/gallery/compositions/valencia_3v7_seed0_cap7.gif" width="24.5%" alt="AS-MAT 3v7 on Valencia"><img src="assets/gallery/compositions/valencia_5v5_seed0_cap5.gif" width="24.5%" alt="AS-MAT 5v5 on Valencia"><br>
+  <sub>Left to right: <strong>3v1</strong> · <strong>3v5</strong> · <strong>3v7</strong> · <strong>5v5</strong></sub>
+</p>
 
 The same weights are used for all four compositions on the unseen Small Valencia graph
 (723 vertices); neither the policy nor its feature layout is changed.
 
 ### Extreme team-size transfer
 
-<table>
-  <tr>
-    <td align="center" width="33%"><img src="assets/gallery/bigteam/amsterdam_10v10_asgnn_s3.gif" width="100%" alt="AS-GNN 10v10 on Medium Amsterdam"><br><strong>Amsterdam · 10v10</strong><br>1,967 vertices</td>
-    <td align="center" width="33%"><img src="assets/gallery/bigteam/barcelona_20v20_asgnn_s3.gif" width="100%" alt="AS-GNN 20v20 on Medium Barcelona"><br><strong>Barcelona · 20v20</strong><br>2,073 vertices</td>
-    <td align="center" width="33%"><img src="assets/gallery/bigteam/sao_paulo_50v50_asgnn_s3.gif" width="100%" alt="AS-GNN 50v50 on Large Sao Paulo"><br><strong>S&atilde;o Paulo · 50v50</strong><br>5,430 vertices</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/gallery/bigteam/amsterdam_10v10_asgnn_s3.gif" width="32.5%" alt="AS-GNN 10v10 on Medium Amsterdam"><img src="assets/gallery/bigteam/barcelona_20v20_asgnn_s3.gif" width="32.5%" alt="AS-GNN 20v20 on Medium Barcelona"><img src="assets/gallery/bigteam/sao_paulo_50v50_asgnn_s3.gif" width="32.5%" alt="AS-GNN 50v50 on Large Sao Paulo"><br>
+  <sub>Left to right: <strong>Amsterdam · 10v10</strong> (1,967 vertices) · <strong>Barcelona · 20v20</strong> (2,073 vertices) · <strong>S&atilde;o Paulo · 50v50</strong> (5,430 vertices)</sub>
+</p>
 
 AS-GNN is the strongest adopted instance in the five-seed Large final-test extreme-team study:
 97.6%, 96.9%, and 97.9% all-capture at 10v10, 20v20, and 50v50, respectively. It deploys natively
@@ -173,12 +157,13 @@ $`\xi_i=(o_i,a_{1:i-1})`$ for autoregressive joint AS-MAT. A shared row-wise sco
 one logit per candidate:
 
 ```math
-\begin{aligned}
-\mathbf{z}_i
-&= g_\theta\left(\mathbf{H}^{a}_{[\mathcal{A}_i(s)]}\right), \\
-\pi_\theta(a_i=u_j \mid \xi_i)
-&= \mathrm{softmax}(\mathbf{z}_i)_j .
-\end{aligned}
+\mathbf{z}_i =
+g_\theta\left(\mathbf{H}^{a}_{[\mathcal{A}_i(s)]}\right)
+```
+
+```math
+\pi_\theta(a_i=u_j \mid \xi_i) =
+\mathrm{softmax}(\mathbf{z}_i)_j
 ```
 
 Here $`u_j`$ is the $`j`$-th legal candidate and padded entries receive $`-\infty`$ logits before
@@ -294,7 +279,7 @@ composition transfers as follows:
 
 ```bash
 # AS-MAT (enc-dec)
-python -m experiments.real_networks.osm_traintest.eval_osm \
+python -m extensions.encdec_aiayn.eval_aiayn \
   --ckpt_dir checkpoints/osm_aiayn_rel_noid_s0 \
   --dataset_dir experiments/real_networks/dataset_finaltest/small \
   --n_episodes 16 --gen --strategies Trained --device cuda
@@ -327,41 +312,34 @@ python -m extensions.puct_baseline.run_puct_eval \
   --out_dir extensions/puct_baseline/results/readme_small_3v5
 ```
 
+Checked-in campaign runners resolve the repository root from their own location. Reusable
+final-test pool caches default to `${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache`; set
+`FT_CACHE_ROOT` to override that location on a cluster or shared filesystem.
+
 ## Paper extensions
 
 The same interface supports departures from the static, fully observed episodic game. With the
 exception of the exit game, the paper evaluates existing checkpoints without retraining.
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="assets/extensions/limited_sensing.gif" width="100%" alt="Limited-sensing pursuit with last-seen beliefs"><br>
-      <strong>Limited sensing</strong><br>
-      Out-of-range evaders are represented by team-shared last-seen beliefs.
-      <a href="experiments/real_networks/osm_traintest/eval_sensing.py">Code</a>
-    </td>
-    <td align="center" width="50%">
-      <img src="assets/extensions/dynamic_roads.gif" width="100%" alt="Pursuit with dynamically closing road junctions"><br>
-      <strong>Changing roads</strong><br>
-      Edge or junction closures evolve during an episode; legality and graph features update live.
-      <a href="extensions/dynagraph/">Code</a>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="assets/extensions/lifelong_pursuit.gif" width="100%" alt="Lifelong pursuit with evader respawns"><br>
-      <strong>Lifelong pursuit</strong><br>
-      Captured evaders respawn and policies are evaluated by capture throughput.
-      <a href="extensions/lifelong_pe/">Code</a>
-    </td>
-    <td align="center" width="50%">
-      <img src="assets/extensions/exit_game.gif" width="100%" alt="Pursuit with designated escape vertices"><br>
-      <strong>Escape vertices</strong><br>
-      Pursuers must balance active capture against guarding designated exits.
-      <a href="extensions/exit_game/">Code</a>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/extensions/limited_sensing.gif" width="49%" alt="Limited-sensing pursuit with last-seen beliefs"><img src="assets/extensions/dynamic_roads.gif" width="49%" alt="Pursuit with dynamically closing road junctions"><br>
+  <sub>Left: <strong>Limited sensing</strong> · Right: <strong>Changing roads</strong></sub>
+</p>
+
+- **Limited sensing.** Out-of-range evaders are represented by team-shared last-seen beliefs.
+  [Code](experiments/real_networks/osm_traintest/eval_sensing.py)
+- **Changing roads.** Edge or junction closures evolve during an episode; legality and graph
+  features update live. [Code](extensions/dynagraph/)
+
+<p align="center">
+  <img src="assets/extensions/lifelong_pursuit.gif" width="49%" alt="Lifelong pursuit with evader respawns"><img src="assets/extensions/exit_game.gif" width="49%" alt="Pursuit with designated escape vertices"><br>
+  <sub>Left: <strong>Lifelong pursuit</strong> · Right: <strong>Escape vertices</strong></sub>
+</p>
+
+- **Lifelong pursuit.** Captured evaders respawn and policies are evaluated by capture throughput.
+  [Code](extensions/lifelong_pe/)
+- **Escape vertices.** Pursuers must balance active capture against guarding designated exits.
+  [Code](extensions/exit_game/)
 
 The supplement also includes zero-shot transfer to synthetic ER, BA, and WS graphs
 ([`experiments/synthetic_transfer/`](experiments/synthetic_transfer/)) and reuse of the

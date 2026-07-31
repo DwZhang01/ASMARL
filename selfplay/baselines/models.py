@@ -416,6 +416,7 @@ class MaskedMAPPOModel(nn.Module):
         dropout: float = 0.0,
         max_agents: int = 128,
         neighbor_aware: bool = True,
+        disable_agent_id: bool = False,
     ):
         super().__init__()
         self.d_model = d_model
@@ -431,6 +432,12 @@ class MaskedMAPPOModel(nn.Module):
             n_layers=n_encoder_layers, d_ff=d_ff, dropout=dropout,
             max_agents=max_agents,
         )
+        # The encoder is MAPPO's only agent-ID pathway (the slot head ignores
+        # neighbor_agent_ids), so the minimal-recipe ablation mirrors
+        # MATScore's attribute flip; the sinusoidal encoding is parameter-free,
+        # so the state_dict is unchanged either way.
+        self.disable_agent_id = disable_agent_id
+        self.encoder.use_agent_id = not disable_agent_id
 
         # Per-pursuer K-way MLP head.
         #   neighbor_aware: input = [pursuer_emb (d) || flat slot feats (K*F)]

@@ -13,6 +13,9 @@ Semantics preserved:
     discount, negamax backup, PUCT selection;
   * product-of-softmax joint priors with per-agent top-k truncation and a
     prior floor, max_joint cap on both sides;
+  * an opt-in exact progressive top-M product builder for large-team scaling
+    diagnostics; the default keeps the original small-team scope and fails
+    loudly before an oversized intermediate Cartesian product;
   * the env's flee joint move force-included in the evader candidate set —
     replicated BIT-EXACTLY (first-index argmax ties, capture-range
     exclusion, avoid-pendant three-case rule);
@@ -239,6 +242,64 @@ def _normalize_prior_inplace(prior, count, floor):
 
 
 @njit(cache=True)
+def _beam_joint_product(pm, pp, pn, na, max_joint, floor, jact, jp):
+    """Exact top-``max_joint`` product using a bounded progressive beam.
+
+    Per-agent probabilities are positive and the same next-agent choices are
+    available to every partial joint.  Consequently, a partial product below
+    the current top-M cannot enter the final top-M after multiplication by a
+    common future suffix.  Keeping the top-M after every agent is therefore an
+    exact top-M Cartesian-product construction, not an approximate beam search.
+
+    This path is used only when the legacy pre-cap Cartesian product would
+    exceed its fixed scratch buffer.  Small-team paper cells retain the legacy
+    enumeration and its tie order unchanged.
+    """
+    current_a = np.full((max_joint, na), -1, np.int64)
+    current_p = np.zeros(max_joint, np.float64)
+    current_p[0] = 1.0
+    n_current = 1
+    for a in range(na):
+        n_product = n_current * pn[a]
+        candidate_a = np.full((n_product, na), -1, np.int64)
+        candidate_p = np.empty(n_product, np.float64)
+        z = 0
+        for i in range(n_current):
+            for q in range(pn[a]):
+                for prev in range(a):
+                    candidate_a[z, prev] = current_a[i, prev]
+                candidate_a[z, a] = pm[a, q]
+                candidate_p[z] = current_p[i] * pp[a, q]
+                z += 1
+        n_keep = n_product if n_product < max_joint else max_joint
+        next_a = np.full((max_joint, na), -1, np.int64)
+        next_p = np.zeros(max_joint, np.float64)
+        if n_product <= max_joint:
+            for i in range(n_keep):
+                for prev in range(a + 1):
+                    next_a[i, prev] = candidate_a[i, prev]
+                next_p[i] = candidate_p[i]
+        else:
+            top = np.empty(max_joint, np.int64)
+            _topk_desc(candidate_p, n_product, max_joint, top)
+            for i in range(max_joint):
+                src = top[i]
+                for prev in range(a + 1):
+                    next_a[i, prev] = candidate_a[src, prev]
+                next_p[i] = candidate_p[src]
+        current_a = next_a
+        current_p = next_p
+        n_current = n_keep
+    for i in range(n_current):
+        for a in range(na):
+            jact[i, a] = current_a[i, a]
+        jp[i] = current_p[i]
+    if floor >= 0.0:
+        _normalize_prior_inplace(jp, n_current, floor)
+    return n_current
+
+
+@njit(cache=True)
 def _joint_action_probability(padded, valid, D, targets, tcnt, agents, na,
                               beta, sign, action):
     """Untruncated product-of-softmax mass of one specified joint action."""
@@ -306,7 +367,12 @@ def _joint_prior(padded, valid, D, targets, tcnt, agents, na, beta, sign,
         for i in range(c):
             pp[a, i] /= ssum
         pn[a] = c
-        total *= c
+        # Only the predicate total > max_joint is needed. Saturating avoids
+        # integer overflow for 20- and 50-agent diagnostic teams.
+        if total > max_joint or c > max_joint // total:
+            total = max_joint + 1
+        else:
+            total *= c
     if total > max_joint:
         kper = int(math.pow(max_joint, 1.0 / na))
         if kper < 2:
@@ -329,8 +395,15 @@ def _joint_prior(padded, valid, D, targets, tcnt, agents, na, beta, sign,
             pn[a] = kk
     # enumerate product via odometer (last agent fastest, like itertools)
     tot = 1
+    oversized = False
     for a in range(na):
+        if tot > jact.shape[0] // pn[a]:
+            oversized = True
+            break
         tot *= pn[a]
+    if oversized:
+        return _beam_joint_product(
+            pm, pp, pn, na, max_joint, floor, jact, jp)
     ctr = np.zeros(na, np.int64)
     for j in range(tot):
         p_ = 1.0
@@ -751,7 +824,8 @@ class FastMultiPUCTPursuer:
     def __init__(self, padded_adj, valid_mask, D, horizon,
                  capture_radius=0, cfg=None, avoid_pendant=False,
                  in_2core=None, dist_to_2core=None, known_opponent=False,
-                 select="argmax", root_temp=0.7, stuck_patience=20):
+                 select="argmax", root_temp=0.7, stuck_patience=20,
+                 allow_large_teams=False):
         self.padded = np.ascontiguousarray(padded_adj, dtype=np.int64)
         self.valid = np.ascontiguousarray(valid_mask, dtype=np.bool_)
         self.D = np.ascontiguousarray(D, dtype=np.int32)
@@ -794,6 +868,7 @@ class FastMultiPUCTPursuer:
         self.select = select
         self.root_temp = float(root_temp)
         self.stuck_patience = int(stuck_patience)
+        self.allow_large_teams = bool(allow_large_teams)
         self._prev_ps = None
         self._last_progress_t = None
         self._last_ncap = -1
@@ -802,6 +877,16 @@ class FastMultiPUCTPursuer:
         self._racts = np.empty((amax, 8), np.int64)
         self._rn = np.empty(amax, np.float64)
         self._rcnt = np.empty(1, np.int64)
+        self._joint_diag = {
+            "calls": 0,
+            "full_log10_sum": 0.0,
+            "full_log10_max": -np.inf,
+            "precap_log10_sum": 0.0,
+            "precap_log10_max": -np.inf,
+            "retained_sum": 0.0,
+            "coverage_log10_sum": 0.0,
+            "coverage_log10_min": np.inf,
+        }
         # minimal .game shim for make_puct_strategy's slot mapping
         self.game = SimpleNamespace(padded_adj=self.padded,
                                     avoid_pendant=self.avoid)
@@ -814,6 +899,14 @@ class FastMultiPUCTPursuer:
         if cap.all():
             return tuple(int(p) for p in ps), None
         m = ps.shape[0]
+        legal_counts = [int(self.valid[int(u)].sum()) for u in ps]
+        full_log10 = float(sum(math.log10(c) for c in legal_counts))
+        if full_log10 <= math.log10(self.max_joint):
+            retained_counts = legal_counts
+        else:
+            kper = max(2, int(self.max_joint ** (1.0 / m)))
+            retained_counts = [min(kper, c) for c in legal_counts]
+        precap_log10 = float(sum(math.log10(c) for c in retained_counts))
         # _joint_prior enumerates the per-agent top-k Cartesian product before
         # reducing it to max_joint.  The compiled kernel has a fixed scratch
         # buffer; reject oversized teams explicitly instead of writing past it.
@@ -824,15 +917,17 @@ class FastMultiPUCTPursuer:
         sides = [("pursuer", m)]
         if self.known_opp == 0:
             sides.append(("evader", int((~cap).sum())))
-        for side, count in sides:
-            width = _precap_joint_width(count, max_legal, self.max_joint)
-            if width > _JOINT_SCRATCH_ROWS:
-                raise ValueError(
-                    f"fast PUCT-H does not support this {side} team size: "
-                    f"the pre-cap joint product needs {width:,} rows for "
-                    f"{count} agents (scratch limit {_JOINT_SCRATCH_ROWS}, "
-                    f"final max_joint={self.max_joint}). Use a factorized or "
-                    "coordination-graph planner for large teams.")
+        if not self.allow_large_teams:
+            for side, count in sides:
+                width = _precap_joint_width(count, max_legal, self.max_joint)
+                if width > _JOINT_SCRATCH_ROWS:
+                    raise ValueError(
+                        f"fast PUCT-H does not support this {side} team size: "
+                        f"the pre-cap joint product needs {width:,} rows for "
+                        f"{count} agents (scratch limit {_JOINT_SCRATCH_ROWS}, "
+                        f"final max_joint={self.max_joint}). Use a factorized or "
+                        "coordination-graph planner for large teams, or opt into "
+                        "the diagnostic top-M beam builder.")
         if self._racts.shape[1] < m:
             self._racts = np.empty((self.max_joint + 1, m), np.int64)
         out = np.empty(m, np.int64)
@@ -873,10 +968,46 @@ class FastMultiPUCTPursuer:
               self.eps, self.r, self.T, self.diam, seed, self.known_opp, out,
               self._racts, self._rn, self._rcnt,
               racts, rprior, rcount)
+        rc = max(int(self._rcnt[0]), 1)
+        coverage_log10 = math.log10(rc) - full_log10
+        diag = self._joint_diag
+        diag["calls"] += 1
+        diag["full_log10_sum"] += full_log10
+        diag["full_log10_max"] = max(diag["full_log10_max"], full_log10)
+        diag["precap_log10_sum"] += precap_log10
+        diag["precap_log10_max"] = max(diag["precap_log10_max"], precap_log10)
+        diag["retained_sum"] += rc
+        diag["coverage_log10_sum"] += coverage_log10
+        diag["coverage_log10_min"] = min(
+            diag["coverage_log10_min"], coverage_log10)
         if self.select != "argmax":
             out = self._select_alt(out, cap, int(t), m)
         self._prev_ps = tuple(sorted(int(p) for p in ps))
         return tuple(int(x) for x in out), None
+
+    def joint_space_diagnostics(self):
+        """Aggregate real-root branching diagnostics over completed calls."""
+        d = self._joint_diag
+        n = int(d["calls"])
+        if n == 0:
+            return {"calls": 0, "max_joint": self.max_joint}
+        mean_full = d["full_log10_sum"] / n
+        mean_precap = d["precap_log10_sum"] / n
+        mean_cov = d["coverage_log10_sum"] / n
+        return {
+            "calls": n,
+            "max_joint": self.max_joint,
+            "joint_builder": ("exact-progressive-top-M" if self.allow_large_teams
+                              else "legacy-small-team-cartesian"),
+            "mean_full_actions_log10": mean_full,
+            "max_full_actions_log10": d["full_log10_max"],
+            "mean_precap_actions_log10": mean_precap,
+            "max_precap_actions_log10": d["precap_log10_max"],
+            "mean_retained_actions": d["retained_sum"] / n,
+            "geomean_coverage_log10": mean_cov,
+            "geomean_coverage_fraction": 10.0 ** mean_cov,
+            "min_coverage_log10": d["coverage_log10_min"],
+        }
 
     def _select_alt(self, out, cap, t, m):
         ncap = int(cap.sum())

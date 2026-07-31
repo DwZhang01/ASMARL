@@ -17,7 +17,7 @@ model loader / obs of ``extensions.gnn_pointer.eval_gnn``. Opponent: the
 deterministic 2-core greedy flee (avoid_pendant on), the Table-3 discriminator.
 
     python -m experiments.real_networks.render_gnn_gifs \
-        --ckpt_dir checkpoints/osm_gnn_af_sepcrit_s0 --device cuda \
+        --ckpt_dir checkpoints/osm_gnn_af_sepcrit_mb2048_s0 --device cuda \
         --out_dir experiments/real_networks/out_gnn_gifs
 """
 from __future__ import annotations
@@ -171,7 +171,10 @@ def render_gif(name, adj, xy, model, cfg, n_p, n_e, seed, args, device, out_dir)
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--ckpt_dir", default="checkpoints/osm_gnn_af_sepcrit_s0")
+    p.add_argument(
+        "--ckpt_dir",
+        default="checkpoints/osm_gnn_af_sepcrit_mb2048_s0",
+    )
     p.add_argument("--device", default="cuda")
     p.add_argument("--out_dir", default=None,
                    help="Default: out_gnn_gifs (default plan) or "

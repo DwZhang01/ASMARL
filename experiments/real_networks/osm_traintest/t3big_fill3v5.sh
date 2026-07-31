@@ -6,7 +6,9 @@ set -u
 cd "$(dirname "$0")/../../.."
 export PYTHONUNBUFFERED=1
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
+PC="$FT_CACHE_ROOT"
 M=experiments.real_networks.osm_traintest.diag_t3big_fresh
 OUT=experiments/real_networks/osm_traintest/results_fresh
 

@@ -5,7 +5,9 @@ cd "$(dirname "$0")/../.."
 export PYTHONUNBUFFERED=1
 GPU=4
 FT=experiments/real_networks/dataset_finaltest
-PC=/data/zdw/ft_cache
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
+PC="$FT_CACHE_ROOT"
 OUT=experiments/real_networks/osm_traintest/results_fresh
 for SD in 42 99; do
     J=$OUT/t3_jointabs_s${SD}_small.json

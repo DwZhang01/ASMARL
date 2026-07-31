@@ -7,7 +7,7 @@
 # run_mlpscorer_seeds.sh on GPU4 by waiting for its DONE marker; aborts if the
 # seeds runner failed. Resume-safe on both the checkpoint and the eval JSONs.
 set -u
-cd /home/zdw/codefiles/marl/gpe_mat
+cd "$(dirname "$0")/../.."
 export PYTHONUNBUFFERED=1
 export CUDA_VISIBLE_DEVICES=4
 RUNLOG=extensions/agent_dist_only/logs/mlpscorer_seeds_runner.log
@@ -21,6 +21,8 @@ until grep -q "ALL MLPSCORER SEEDS DONE" "$RUNLOG" 2>/dev/null; do
 done
 
 FT=experiments/real_networks/dataset_finaltest
+FT_CACHE_ROOT="${FT_CACHE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/asmarl/ft_cache}"
+mkdir -p "$FT_CACHE_ROOT"
 RD=experiments/real_networks/osm_traintest/results_fresh
 LOGD=extensions/agent_dist_only/logs
 d="checkpoints/osm_mlpscorer_wide_s0"
@@ -45,7 +47,7 @@ for scale in small medium large; do
     echo "=== EVAL wide ${scale} $(date '+%F %T') ==="
     python -m extensions.agent_dist_only.eval_adonly \
         --ckpt_dir "${d}" --dataset_dir "${FT}/${scale}" \
-        --pool_cache "/data/zdw/ft_cache/${scale}_pool" \
+        --pool_cache "$FT_CACHE_ROOT/${scale}_pool" \
         --n_episodes 16 --gen --strategies Trained --out "${OUT}" \
         >> "${LOGD}/mlpscorer_wide_s0_eval.log" 2>&1 \
         || { echo "EVAL wide ${scale} FAILED"; exit 1; }
