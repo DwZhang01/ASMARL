@@ -241,7 +241,7 @@ class RolloutBuffer:
             # dim; values / terminal_values / last_value are (.., N_p). When
             # every agent column equals the scalar-path value, the result is
             # exactly the scalar-path advantage replicated N_p times
-            # (regression-tested in test_per_agent_advantage.py).
+            # (regression-tested in tests/test_per_agent_advantage.py).
             last_value = last_value.reshape(self.B, self.n_p)  # (B, N_p)
             gae = torch.zeros(self.B, self.n_p, device=self.device)
 

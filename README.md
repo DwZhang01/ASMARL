@@ -226,11 +226,11 @@ Run the CPU regression suite for the core observation, sensing, PPO, and planner
 
 ```bash
 PYTHONPATH=. python -m pytest -q \
-  test_agent_dist_features.py \
-  test_evader_avoid_pendant.py \
-  test_obs_radius.py \
-  test_per_agent_advantage.py \
-  test_sensing_radius.py \
+  tests/test_agent_dist_features.py \
+  tests/test_evader_avoid_pendant.py \
+  tests/test_obs_radius.py \
+  tests/test_per_agent_advantage.py \
+  tests/test_sensing_radius.py \
   extensions/encdec_aiayn/test_smoke.py \
   extensions/dynagraph/test_dynagraph.py \
   extensions/lifelong_pe/test_lifelong.py \

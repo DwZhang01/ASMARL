@@ -1,6 +1,6 @@
 """Tests for the flee evader's pendant-avoidance (evader_avoid_pendant gate).
 
-Run: python test_evader_avoid_pendant.py
+Run: PYTHONPATH=. python tests/test_evader_avoid_pendant.py  (from the repo root)
 """
 import torch
 

@@ -1,6 +1,6 @@
 """Regression tests for the limited-evader-sensing (sensing_radius) protocol.
 
-Run:  python test_sensing_radius.py   (from the repo root)
+Run:  PYTHONPATH=. python tests/test_sensing_radius.py  (from the repo root)
 
 Covers:
   1. Default off (sensing_radius=None): no belief tensor is allocated,

@@ -1,6 +1,6 @@
 """Regression tests for the encoder observation-radius (obs_radius) feature.
 
-Run:  python test_obs_radius.py   (from the repo root)
+Run:  PYTHONPATH=. python tests/test_obs_radius.py  (from the repo root)
 
 Covers:
   1. R=0 backward-compat: agent_mask=None, token width == n_agents, the obs is
