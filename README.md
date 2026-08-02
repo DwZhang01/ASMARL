@@ -173,12 +173,13 @@ Neither choice adds a feature channel or node ID. This separates *what an action
 *where it appears in a padded tensor*, allowing the actor to score variable candidate sets.
 
 <p align="center">
-  <img src="assets/fig_architecture.png" width="98%" alt="ASMARL action-scoring and PPO pipeline">
+  <img src="assets/fig_architecture.png" width="98%" alt="AS-MARL scoring and training pipeline under AS-MAT encoder-decoder">
 </p>
 <p align="center"><em>
-Framework view: size-independent vertex features, backbone-specific actor and critic
-representations, per-pursuer candidate scoring, and PPO with GAE. The repository supplies
-enc-dec, joint-attention, and graph-native realizations.
+Figure 1 from the paper: the AS-MARL scoring and training pipeline instantiated by
+AS-MAT (enc-dec). Fixed-width node features provide joint-state context to the centralized
+encoder/critic, while the parallel per-pursuer decoder/actor scores each legal candidate set.
+All three backbones retain this action-scoring interface and PPO/GAE training loop.
 </em></p>
 
 ## Installation
