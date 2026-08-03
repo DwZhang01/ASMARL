@@ -428,14 +428,22 @@ source.
 
 ## Citation
 
+This manuscript is currently under review at an IEEE journal. Until an archival version is
+available, please cite it as:
+
+> D. Zhang, W. Wang, H. Jiang, and S. Tan, “Action-scoring multi-agent reinforcement learning for
+> pursuit-evasion on graphs,” submitted for publication, 2026.
+
 ```bibtex
-@article{asmarl2026,
+@unpublished{zhang2026actionscoring,
+  author = {Dongwei Zhang and Wei Wang and Hongyi Jiang and Shaolin Tan},
   title   = {Action-Scoring Multi-Agent Reinforcement Learning for Pursuit-Evasion on Graphs},
-  author  = {Anonymous},
-  journal = {Under review},
+  note    = {Submitted for publication},
   year    = {2026}
 }
 ```
+
+The journal name, DOI, volume, issue, and page range will be added after publication.
 
 ## License
 
