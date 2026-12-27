@@ -1,9 +1,9 @@
 """Shared graph construction helper (FIX: C1/C3).
 
 Single source of truth for turning a config dict (or argparse namespace) into a
-graph adjacency, used by ``train.py``, ``compare_strategies.py``,
-``analyze_overfit.py`` and ``eval_generalization.py`` so that training and
-evaluation always build the SAME topology.
+graph adjacency, used by ``train.py``, ``compare_strategies.py`` and
+``analyze_overfit.py`` so that training and evaluation always build the SAME
+topology.
 
 Background: the original eval scripts hardcoded ``create_random_graph`` and
 ignored ``cfg["graph_type"]`` entirely, so any non-random-trained checkpoint was

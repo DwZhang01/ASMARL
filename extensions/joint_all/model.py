@@ -14,8 +14,8 @@ action coordination while keeping one parallel forward.
 
 Relations:
   * ASMAT (parallel): encoder(agents) + per-pursuer decoder w/ cross-attn.
-  * MATScoreJoint (decoder_improvements): joint SLOT sequence, but still
-    encoder + cross-attention.
+  * Historical MATScoreJoint prototype: joint SLOT sequence, but still encoder
+    + cross-attention. The failed prototype was removed in the 2026-08 cleanup.
   * THIS: agents + slots in ONE sequence, self-attention only.
 
 Interface: act/evaluate mirror MATScore exactly (drop-in for the core
@@ -26,8 +26,8 @@ loop in train_jointall.py passes the terminal neighbor tensors the env
 already stashes in ``infos`` (C2/C6 bootstraps).
 
 Building blocks reused verbatim from mat_score: TransformerBlock,
-SinusoidalAgentIDEncoding. Owner-ID + occupant-ID slot encoding mirrors
-decoder_improvements/joint_decoder (stay slot double-adds its own ID --
+SinusoidalAgentIDEncoding. Owner-ID + occupant-ID slot encoding follows the
+historical joint-decoder prototype (stay slot double-adds its own ID -- the
 same accepted wrinkle as the AR variant).
 """
 from __future__ import annotations
@@ -46,7 +46,8 @@ _REPO_ROOT = os.path.normpath(
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from mat_score import SinusoidalAgentIDEncoding, TransformerBlock  # noqa: E402
+from mat_score import (  # noqa: E402
+    SinusoidalAgentIDEncoding, TransformerBlock, make_score_head)
 
 
 class JointAllModel(nn.Module):
@@ -62,6 +63,7 @@ class JointAllModel(nn.Module):
         max_agents: sinusoidal ID table size.
         agent_dist_features: +4 aggregate agent-distance columns (input width
             = d_anchor + 8 when True, matching the anchor-free pipeline).
+        score_head: candidate scoring head, see ``mat_score.make_score_head``.
     """
 
     def __init__(
@@ -76,6 +78,7 @@ class JointAllModel(nn.Module):
         agent_dist_features: bool = False,
         zero_occupant_id: bool = False,
         zero_agent_id: bool = False,
+        score_head: str = "mlp",
     ):
         super().__init__()
         self.d_anchor = d_anchor
@@ -113,12 +116,8 @@ class JointAllModel(nn.Module):
             nn.GELU(),
             nn.Linear(d_model, 1),
         )
-        self.action_head = nn.Sequential(
-            nn.LayerNorm(d_model),
-            nn.Linear(d_model, d_model // 2),
-            nn.GELU(),
-            nn.Linear(d_model // 2, 1),
-        )
+        self.score_head = score_head
+        self.action_head = make_score_head(d_model, score_head)
 
     # ------------------------------------------------------------------
     def _joint_forward(

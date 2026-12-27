@@ -10,6 +10,10 @@ what has landed.
 
     python -m experiments.real_networks.osm_traintest.aggregate_fresh --table t3
     python -m experiments.real_networks.osm_traintest.aggregate_fresh --table all
+
+For the revised supplement use ``--ddof 0``. Select t4, t3, s12 or notrunk
+for Tables S9, S10, S12 and S13, respectively. Some other table names
+refer to the original submission. See docs/REVISION_PROVENANCE.md.
 """
 import argparse
 import json
@@ -50,8 +54,16 @@ def _agg(pattern, comp, seeds, strat="Trained"):
     if not got:
         return None, seeds
     a = np.array(got)                # (n_seeds, 3): cap, frac, len
-    ms = [(a[:, j].mean(), a[:, j].std()) for j in range(3)]
+    ms = [(a[:, j].mean(), _sd(a[:, j])) for j in range(3)]
     return ms, miss
+
+
+DDOF = 1   # sample std over seeds (revision); the submitted tables used 0 (--ddof 0)
+
+
+def _sd(x: np.ndarray) -> float:
+    """Standard deviation over seeds with ``DDOF`` (0 when only one seed)."""
+    return float(np.std(x, ddof=DDOF)) if len(x) > DDOF else 0.0
 
 
 def _pmc(ms):
@@ -103,7 +115,7 @@ def table3():
     for lbl, pat, sds in core + abls:
         _row(lbl, pat, comps, sds)
     _baseline("Baselines", os.path.join(OUT, "ft_base_small.json"), comps,
-              ["Hungarian", "Greedy", "Random"])
+              ["Greedy", "Random"])
 
 
 def table4():
@@ -125,7 +137,7 @@ def table7():
     for lbl, pat in rows:
         _row(lbl, pat, comps, SEEDS)
     _baseline("Baselines", os.path.join(OUT, "t7_base.json"), comps,
-              ["Hungarian", "Greedy"])
+              ["Greedy"])
 
 
 def table5():
@@ -223,62 +235,52 @@ def latex_t2():
         bold, ul = _rank_marks(data, len(rows), 12)
         _emit_block([r[0] for r in rows], data, bold, ul)
         # Non-learning rows from the unified paired family (ft_puct_*: the
-        # puct_baseline driver's fast-planner run; its Hungarian/Greedy share
+        # puct_baseline driver's fast-planner run; its Greedy-SPD row shares
         # spawn realizations with the citypair paired-statistics records,
         # replacing the earlier ft_base_* realization).
         base = os.path.join(OUT, f"ft_puct_{scale}.json")
-        for s in ("PUCT-H", "Hungarian", "Greedy"):
-            if s == "PUCT-H":
-                nm = "PUCT-H ($512$ sims/move)"
-            else:
-                nm = "Greedy-SPD" if s == "Greedy" else s
+        for s in ("PUCT-H", "Greedy"):
+            nm = "PUCT-H ($512$ sims/move)" if s == "PUCT-H" else "Greedy-SPD"
             print(f"        {nm}\n            & "
                   + " & ".join(_baseline_cells(base, comps, s)) + " \\\\")
         if scale != "large":
             print("        \\midrule")
 
 
-def _texrow_ablation(label, pattern, seeds):
+def table_s12(latex=False):
+    """Component study on Small cities, in manuscript order."""
+    rows = [
+        ("enc-dec base", "absmin", SEEDS),
+        ("enc-dec + ID", "nor_aiayn", SEEDS3),
+        ("enc-dec + map tokens", "noid_aiayn", SEEDS3),
+        ("enc-dec + ID and map tokens", "asmat_aiayn", SEEDS),
+        ("enc-dec + ID and map tokens, no proximity", "noocc_aiayn", SEEDS3),
+        ("joint base", "jointabs_noid", SEEDS),
+        ("joint + ID", "jointabs", SEEDS),
+    ]
     comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
-    cells = []
-    for comp in comps:
-        ms, _ = _agg(pattern, comp, seeds)
-        cells.append(_tex_capfraclen(ms) if ms else "\\tbd & \\tbd & \\tbd")
-    print(f"        {label}\n            & " + " & ".join(cells) + " \\\\")
-
-
-def _texrow_baseline_abl(label, path, strat):
-    comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
-    cells = []
-    for comp in comps:
-        c = _cell(path, comp, strat)
-        cells.append(f"${c[0]:.1f}$ & ${c[1]:.1f}$ & ${c[2]:.0f}$" if c else "-- & -- & --")
-    print(f"        {label}\n            & " + " & ".join(cells) + " \\\\")
+    for label, tag, seeds in rows:
+        pattern = f"t3_{tag}_s{{sd}}_small.json"
+        if not latex:
+            _row(label, pattern, comps, seeds)
+            continue
+        cells = []
+        for comp in comps:
+            stats, missing = _agg(pattern, comp, seeds)
+            if missing:
+                raise ValueError(f"Missing {tag} seeds {missing} for {comp}")
+            cells.extend((_fmt(stats[0]), _fmt(stats[2], len_int=True)))
+        print(" & ".join([label, *cells]) + r" \\")
 
 
 def latex_t3():
     print("% ---- fresh component study (tab:osm-ablation) auto-emitted by aggregate_fresh --table t3 --latex ----")
     comps = ["base_3v5", "gen_5v5", "gen_3v7", "gen_3v1"]
-    # Row order and names mirror the paper's selected Table 4.  Architectural
-    # variants and classical baselines remain in the supplementary analyses.
-    # enc-dec instance row = AIAYN layout (t3_asmat_aiayn_* = copies of
-    # extensions/encdec_aiayn ft_aiayn_abs_*); the architectural-ablation block
-    # below stays anchored to the previous two-stage layout and therefore gets
-    # its own explicit base row (t3_asmat_s*, the pre-replacement numbers).
-    # 2026-07-16 (user): the AS-MAT (enc-dec) anchor instance is the MINIMAL
-    # absolute config (no agent-ID, r=0 = absmin, 5 seeds, Cap 97.3), the
-    # strongest absolute-feature configuration per the component study; the
-    # naive uniform recipe (agent-ID + r=1, t3_asmat_aiayn, 59.1) is demoted to
-    # the "+ agent-ID and obs. radius" variant in the ablation block below.
-    # 2026-07-17 (user): the joint anchor instance is likewise its natural
-    # no-ID config (t3_jointabs_noid, seeds {0,1,3} until s42/s99 land, then
-    # switch JOINT_NOID_SEEDS to SEEDS); the with-ID recipe (t3_jointabs)
-    # is demoted to the "+ agent-ID enc. (joint)" variant row below.
-    JOINT_NOID_SEEDS = SEEDS  # s42/s99 landed 2026-07-17; full five seeds
+    # The anchor-feature comparison uses the no-ID policies.
     core = [("AS-GNN", "t3_gnnabs_sepcrit_s{sd}_small.json", SEEDS),
             ("AS-MAT (enc-dec)", "t3_absmin_s{sd}_small.json", SEEDS),
             ("AS-MAT (joint)", "t3_jointabs_noid_s{sd}_small.json",
-             JOINT_NOID_SEEDS)]
+             SEEDS)]
     print("\\multicolumn{13}{@{}l}{\\emph{Anchor-feature configurations}}\\\\")
     data = []
     for _, pat, sds in core:
@@ -398,59 +400,12 @@ def latex_t7():
     _emit_block([r[0] for r in rows], data, bold, ul)
     base = os.path.join(OUT, "t7_base.json")
     print("        \\midrule")
-    for s in ("Hungarian", "Greedy"):
+    for s in ("Greedy",):
         cells = []
         for comp in comps:
             c = _cell(base, comp, s)
             cells.append(f"${c[0]:.1f}$ & ${c[1]:.1f}$ & ${c[2]:.0f}$" if c else "-- & -- & --")
-        print(f"        {s if s != 'Greedy' else 'Greedy-SPD'}\n            & " + " & ".join(cells) + " \\\\")
-
-
-def _agg_t8(scale, key):
-    """Cross-evader-seed (Cap, Frac, Len) mean+-std for one scale x opponent."""
-    rows, miss = [], []
-    for sd in SEEDS:
-        path = os.path.join(OUT, f"t8_{scale}_s{sd}.json")
-        try:
-            d = json.load(open(path))[key]
-            rows.append((d["Cap"], d["Frac"], d["Len"]))
-        except Exception:
-            miss.append(sd)
-    if not rows:
-        return None, miss
-    a = np.array(rows)
-    return [(a[:, j].mean(), a[:, j].std()) for j in range(3)], miss
-
-
-def table8():
-    print("=" * 70 + "\nTABLE 8 (self-play robustness, fresh; pursuer=agentdist s0)")
-    for scale in ("small", "medium", "large"):
-        for key in ("flee", "learned"):
-            ms, miss = _agg_t8(scale, key)
-            if ms is None:
-                print(f"  {scale:7s} {key:8s} -- (missing {miss})")
-                continue
-            cap, frac, ln = ms
-            tail = f"   [missing {miss}]" if miss else ""
-            print(f"  {scale:7s} {key:8s} Cap {cap[0]:5.1f}+-{cap[1]:4.1f}  "
-                  f"Frac {frac[0]:5.1f}+-{frac[1]:4.1f}  Len {ln[0]:5.1f}+-{ln[1]:4.1f}{tail}")
-
-
-def latex_t8():
-    print("% ---- fresh self-play (tab:selfplay) auto-emitted by aggregate_fresh --table t8 --latex ----")
-    names = {"small": "Small", "medium": "Medium", "large": "Large"}
-    for scale in ("small", "medium", "large"):
-        fl, _ = _agg_t8(scale, "flee")
-        le, _ = _agg_t8(scale, "learned")
-        if fl is None or le is None:
-            print(f"        % {scale}: data incomplete")
-            continue
-        print(f"        \\multirow{{2}}{{*}}{{{names[scale]}}} & \\textsc{{Flee}} & "
-              f"{_fmt(fl[0])} & {_fmt(fl[1])} & {_fmt(fl[2], len_int=True)} \\\\")
-        print(f"            & learned & {_fmt(le[0])} & {_fmt(le[1])} & "
-              f"{_fmt(le[2], len_int=True)} \\\\")
-        if scale != "large":
-            print("        \\midrule")
+        print(f"        Greedy-SPD\n            & " + " & ".join(cells) + " \\\\")
 
 
 def _agg_idfold(comp, mode):
@@ -475,7 +430,7 @@ def _agg_idfold(comp, mode):
     if not caps:
         return None, miss
     ca, la = np.array(caps), np.array(lens)
-    return ((ca.mean(), ca.std()), (la.mean(), la.std())), miss
+    return ((ca.mean(), _sd(ca)), (la.mean(), _sd(la))), miss
 
 
 def table6():
@@ -511,21 +466,25 @@ def latex_idfold():
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--table", default="all",
-                   choices=["t2", "t3", "t4", "t6", "t7", "t8", "t5",
-                            "notrunk", "all"])
+                   choices=["t2", "t3", "t4", "t6", "t7", "t5",
+                            "notrunk", "s12", "all"])
     p.add_argument("--latex", action="store_true",
                    help="emit LaTeX table-body rows (numbers straight from data)")
+    p.add_argument("--ddof", type=int, default=1, choices=[0, 1],
+                   help="std over seeds: 1 = sample std (revision), 0 = as in the submitted tables")
     a = p.parse_args()
+    global DDOF
+    DDOF = a.ddof
 
     # ``t5`` is the legacy diagnostic name for the headline table, now Table 2
     # in the paper.  Keep both names as aliases so every advertised CLI choice
     # works in both plain-text and LaTeX modes.
     latex_fns = {"t2": latex_t2, "t3": latex_t3, "t4": latex_t4,
                  "t5": latex_t2, "t6": latex_idfold, "t7": latex_t7,
-                 "t8": latex_t8, "notrunk": latex_notrunk}
+                 "notrunk": latex_notrunk, "s12": lambda: table_s12(latex=True)}
     plain_fns = {"t2": table5, "t3": table3, "t4": table4, "t5": table5,
-                 "t6": table6, "t7": table7, "t8": table8,
-                 "notrunk": table_notrunk}
+                 "t6": table6, "t7": table7,
+                 "notrunk": table_notrunk, "s12": table_s12}
 
     if a.table == "all":
         # Preserve the historical ``all`` set and order; LaTeX emits the

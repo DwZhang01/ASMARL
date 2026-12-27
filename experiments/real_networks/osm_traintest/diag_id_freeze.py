@@ -15,7 +15,7 @@ import sys
 
 import torch
 
-REPO = "/home/zdw/codefiles/marl/gpe_mat"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 sys.path.insert(0, REPO)
 os.chdir(REPO)
 

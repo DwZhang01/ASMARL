@@ -7,9 +7,9 @@ filenames. Prints Cap (all-capture), Frac (captured fraction), Len per
 Cap = full_clear_mean, Frac = capture_rate_mean, Len = mean_length (x100 for %).
 """
 from __future__ import annotations
-import json, math
+import json, math, os
 
-ROOT = "/home/zdw/codefiles/marl/gpe_mat"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 NEW = f"{ROOT}/experiments/real_networks/osm_traintest/results_mb2048"
 OLD = f"{ROOT}/experiments/real_networks/osm_traintest/results_fresh"
 S5 = [0, 1, 3, 42, 99]

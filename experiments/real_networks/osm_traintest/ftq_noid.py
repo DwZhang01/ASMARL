@@ -19,11 +19,12 @@ GPU is taken from CUDA_VISIBLE_DEVICES set by the caller.
 """
 from __future__ import annotations
 import json, os, subprocess, sys
+from shlex import quote, split
 
-ROOT = "/home/zdw/codefiles/marl/gpe_mat"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 OUT = f"{ROOT}/experiments/real_networks/osm_traintest/results_noid"
 FT = f"{ROOT}/experiments/real_networks/dataset_finaltest"
-PC = "/data/zdw/ft_cache"
+PC = os.environ.get("ASMARL_FT_CACHE", f"{FT}/.cache")
 S5 = [0, 1, 3, 42, 99]
 GEN = ("base_3v5", "gen_3v1", "gen_3v7", "gen_5v5")
 T7K = ("gen_10v10", "gen_20v20", "gen_50v50")
@@ -47,8 +48,8 @@ def cells():
             for sc in scales:  # finaltest +gen
                 out = f"{OUT}/ft_{fam}_noid_s{sd}_{sc}.json"
                 C.append((f"{fam} s{sd} ft-{sc}", ck, mod,
-                          f"--ckpt_dir {ck} --dataset_dir {FT}/{sc} --pool_cache {PC}/{sc}_pool "
-                          f"--n_episodes 16 --gen --strategies Trained --out {out}", out, GEN))
+                          f"--ckpt_dir {ck} --dataset_dir {quote(FT)}/{sc} --pool_cache {quote(PC)}/{sc}_pool "
+                          f"--n_episodes 16 --gen --strategies Trained --out {quote(out)}", out, GEN))
             for ds in (("heldout",) if fam == "mappo" else ("heldout", "large", "huge")):
                 out = f"{ck}/{VALFN[ds]}"  # validation, ckpt-dir convention
                 # eval_osm (mappo) has no --dataset flag; its default IS the
@@ -61,13 +62,13 @@ def cells():
                 for sc in ("small", "medium", "large"):
                     out = f"{OUT}/citypair_{fam}_noid_s{sd}_{sc}.json"
                     C.append((f"{fam} s{sd} citypair-{sc}", ck, mod,
-                              f"--ckpt_dir {ck} --dataset_dir {FT}/{sc} --pool_cache {PC}/{sc}_pool "
-                              f"--n_episodes 16 --strategies Trained --out {out}", out, ("base_3v5",)))
+                              f"--ckpt_dir {ck} --dataset_dir {quote(FT)}/{sc} --pool_cache {quote(PC)}/{sc}_pool "
+                              f"--n_episodes 16 --strategies Trained --out {quote(out)}", out, ("base_3v5",)))
                 out = f"{OUT}/t7_{fam}_noid_s{sd}.json"  # NATIVE big-team
                 C.append((f"{fam} s{sd} t7-native", ck, mod,
-                          f"--ckpt_dir {ck} --dataset_dir {FT}/large --pool_cache {PC}/large_pool "
+                          f"--ckpt_dir {ck} --dataset_dir {quote(FT)}/large --pool_cache {quote(PC)}/large_pool "
                           f"--n_episodes 16 --comps 10v10,20v20,50v50 --strategies Trained "
-                          f"--out {out}", out, T7K))
+                          f"--out {quote(out)}", out, T7K))
     return C
 
 
@@ -89,14 +90,14 @@ def main():
         head = f"{i + 1}/{len(C)} {tag}"
         if only and only not in tag:
             continue
-        if is_done(out, keys):
+        if is_done(os.path.join(ROOT, out), keys):
             print(f"[skip] {head}", flush=True)
             continue
-        if not os.path.exists(f"{ck}/ckpt_final.pt"):
+        if not os.path.exists(os.path.join(ROOT, ck, "ckpt_final.pt")):
             print(f"[wait] {head} (ckpt not ready)", flush=True)
             continue
         print(f"[run ] {head}", flush=True)
-        r = subprocess.run(f"python -m {mod} {args}", shell=True, env=env, cwd=ROOT)
+        r = subprocess.run([sys.executable, "-m", mod, *split(args)], env=env, cwd=ROOT)
         if r.returncode != 0:
             print(f"[ERROR] {head} rc={r.returncode} -- stopping", flush=True)
             raise SystemExit(r.returncode)

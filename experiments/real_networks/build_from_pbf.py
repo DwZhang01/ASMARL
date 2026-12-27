@@ -2,7 +2,7 @@
 
 Overpass throttles/blocks bulk fetching, so for the large ``[1000, 3000]``-node
 dataset we extract every city from continent ``.pbf`` files downloaded once to
-``/data/zdw/osm_pbf`` (no rate limits, repeatable, scales to thousands of
+``ASMARL_PBF_DIR`` (no rate limits, repeatable, scales to thousands of
 cities). The cleaning matches ``build_dataset_large.py`` and the 1 km dataset:
 drive network -> project -> consolidate 15 m -> largest connected component.
 
@@ -22,11 +22,13 @@ Per city (after its bbox ``.osm`` exists):
 
 Connectivity is guaranteed (largest CC); ``cc_frac`` guards fragmented crops.
 
-Usage (osmnx from ``.venv_osm``; ``osmium`` from the ``osmtools`` conda env)::
+The default PBF folder is cache/osm_pbf next to this script. Set
+ASMARL_PBF_DIR to use another directory. Install osmium on PATH or set
+ASMARL_OSMIUM to its executable path. From experiments/real_networks/ run
 
     # validate one city against its Overpass-built counterpart (no JSON written)
     .venv_osm/bin/python build_from_pbf.py --only madrid_centro \
-        --pbf /data/zdw/osm_pbf/_validate/spain.osm.pbf --dry-run
+        --pbf cache/osm_pbf/_validate/spain.osm.pbf --dry-run
 
     # full batch once the 6 continent .pbf files are downloaded
     .venv_osm/bin/python build_from_pbf.py             # extract (batch) + build
@@ -51,10 +53,12 @@ import pyproj
 from build_dataset_large import (CITIES_CSV, GRAPHS, MIN_CC_FRAC, N_MAX,
                                  N_MIN, build_manifest, load_cities)
 
-PBF_DIR = "/data/zdw/osm_pbf"
+PBF_DIR = os.environ.get(
+    "ASMARL_PBF_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "osm_pbf")
+)
 CITY_OSM_DIR = os.path.join(PBF_DIR, "cities")     # per-city bbox .osm cuts
 DRIVE_DIR = os.path.join(PBF_DIR, "drive")         # drive-filtered continent pbf
-OSMIUM = "/home/zdw/miniconda3/envs/osmtools/bin/osmium"
+OSMIUM = os.environ.get("ASMARL_OSMIUM", "osmium")
 
 RADIUS_EXTRACT = 5000          # generous bbox half-size (m); covers sparse cities
 CONSOLIDATE_TOL_M = 15

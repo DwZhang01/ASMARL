@@ -825,7 +825,7 @@ class VecGraphPursuitEvasionEnv:
         # evader's node (byte-for-byte the original behaviour). >0 = capture when
         # any pursuer is within this many shortest-path hops of the evader; the
         # check uses self.all_pairs_dist and is gated below so the 0 path is
-        # untouched. Baselines (Hungarian/random) capture through the same env, so
+        # untouched. Baselines (Greedy/random) capture through the same env, so
         # the radius applies to every strategy identically (fair comparison).
         if int(capture_distance) < 0:
             raise ValueError(f"capture_distance must be >= 0, got {capture_distance}")
@@ -1153,8 +1153,8 @@ class VecGraphPursuitEvasionEnv:
             evader_pos: evader positions to measure against -- the last-seen
                 belief under limited sensing. ``None`` (default) falls back to
                 the true ``self.evader_pos``; external callers that build a
-                fully-informed view (e.g. the selfplay evader-obs builder) rely
-                on that default.
+                fully-informed view (e.g. an evader-side obs builder) rely on
+                that default.
 
         No deciding-pursuer self-exclusion is applied: the same per-vertex map
         feeds the encoder tokens, the decoder action slots, and the map tokens,
@@ -1372,9 +1372,9 @@ class VecGraphPursuitEvasionEnv:
         """Evader positions as observable by the pursuer team.
 
         The last-seen belief under limited sensing, the true positions
-        otherwise. Heuristic baselines (Greedy/Hungarian/Surround) must target
-        these instead of ``evader_pos`` so every strategy plays under the same
-        information set as the learned policy.
+        otherwise. Heuristic baselines (e.g. Greedy) must target these instead
+        of ``evader_pos`` so every strategy plays under the same information
+        set as the learned policy.
         """
         if self.sensing_radius is not None:
             return self.belief_evader_pos
@@ -1383,6 +1383,8 @@ class VecGraphPursuitEvasionEnv:
     def step(
         self,
         actions: torch.Tensor,
+        *,
+        suppress_auto_reset: bool = False,
     ) -> tuple[dict[str, torch.Tensor | int | None], torch.Tensor, torch.Tensor, dict[str, Any]]:
         """
         Step all envs.
@@ -1390,6 +1392,11 @@ class VecGraphPursuitEvasionEnv:
         Args:
             actions: (n_envs * n_pursuers,) — action index per pursuer
                      (0=stay if allow_stay, 1..k=move to k-th neighbor)
+            suppress_auto_reset: If True, leave done environments in their
+                     terminal live state instead of resetting them. Intended
+                     for a final rollout step whose caller will explicitly
+                     reset or rebind before stepping again. False preserves
+                     the historical auto-reset behavior.
         
         Returns:
             obs:     dict matching MATScore.forward() signature
@@ -1397,6 +1404,9 @@ class VecGraphPursuitEvasionEnv:
             dones:   (n_envs,) — per-env termination flag
             infos:   dict with episode statistics for done envs
         """
+        if not isinstance(suppress_auto_reset, bool):
+            raise TypeError("suppress_auto_reset must be a bool")
+
         actions_2d = actions.view(self.n_envs, self.n_pursuers)  # (n_envs, n_p)
 
         # --- 1. Move pursuers ---
@@ -1473,6 +1483,7 @@ class VecGraphPursuitEvasionEnv:
             "all_captured": None,
             "terminated": terminated,                  # always present (FIX C2)
             "truncated": truncated,                    # always present (FIX C2)
+            "done_index": torch.where(dones)[0],       # canonical metric-row order
             "terminal_pursuer_pos": None,
             "terminal_evader_pos": None,
             "terminal_captured": None,
@@ -1512,9 +1523,12 @@ class VecGraphPursuitEvasionEnv:
             infos["terminal_neighbor_agent_ids"] = term_obs["neighbor_agent_ids"]
             infos["terminal_neighbor_mask"] = term_obs["neighbor_mask"]
 
-            # Auto-reset done envs
-            done_indices = torch.where(dones)[0]
-            self.reset(env_indices=done_indices)
+            # Auto-reset done envs unless the caller needs the terminal live
+            # state at a rollout boundary. The default remains the historical
+            # behavior, including its RNG consumption.
+            if not suppress_auto_reset:
+                done_indices = torch.where(dones)[0]
+                self.reset(env_indices=done_indices)
 
         # --- 8. Build observations ---
         obs = self._build_obs()
@@ -1907,8 +1921,11 @@ class VecGraphPursuitEvasionEnv:
         # Note: positions may overlap across envs but must be unique within each env
         positions = torch.zeros(n_batch, n_agents, dtype=torch.long, device=self.device)
         for i in range(n_batch):
-            perm = torch.randperm(self.n_nodes, generator=self._rng, device=self.device)
-            positions[i] = perm[:n_agents]
+            # Draw on the generator's own device. The default generator lives on
+            # self.device (unchanged behaviour); a CPU generator gives the same
+            # starts on every device (extensions/strong_evader/evaluate.py).
+            perm = torch.randperm(self.n_nodes, generator=self._rng, device=self._rng.device)
+            positions[i] = perm[:n_agents].to(self.device)
         return positions
 
     def _resolve_initial_overlaps(self, env_indices: torch.Tensor | None = None):
@@ -1932,8 +1949,8 @@ class VecGraphPursuitEvasionEnv:
                 for p in range(self.n_pursuers):
                     while self.pursuer_pos[e, p].item() in evader_set:
                         self.pursuer_pos[e, p] = torch.randint(
-                            0, self.n_nodes, (1,), generator=self._rng, device=self.device
-                        )
+                            0, self.n_nodes, (1,), generator=self._rng, device=self._rng.device
+                        ).to(self.device)
                 continue
 
             # capture_distance > 0: a node is unsafe if within the capture
@@ -1945,8 +1962,8 @@ class VecGraphPursuitEvasionEnv:
                 for p in range(self.n_pursuers):
                     while int(min_d_to_evader[self.pursuer_pos[e, p]]) <= self.capture_distance:
                         self.pursuer_pos[e, p] = torch.randint(
-                            0, self.n_nodes, (1,), generator=self._rng, device=self.device
-                        )
+                            0, self.n_nodes, (1,), generator=self._rng, device=self._rng.device
+                        ).to(self.device)
             else:
                 if not getattr(self, "_spawn_fallback_warned", False):
                     self._spawn_fallback_warned = True
@@ -1960,8 +1977,8 @@ class VecGraphPursuitEvasionEnv:
                 for p in range(self.n_pursuers):
                     while self.pursuer_pos[e, p].item() in evader_set:
                         self.pursuer_pos[e, p] = torch.randint(
-                            0, self.n_nodes, (1,), generator=self._rng, device=self.device
-                        )
+                            0, self.n_nodes, (1,), generator=self._rng, device=self._rng.device
+                        ).to(self.device)
 
     def _compute_random_targets(self) -> torch.Tensor:
         """Random-walk evader: pick a uniformly random valid action per evader.
@@ -1973,8 +1990,8 @@ class VecGraphPursuitEvasionEnv:
         flat_e_pos = self.evader_pos.reshape(-1)              # (B*n_e,)
         e_valid = self.valid_mask[flat_e_pos]                  # (B*n_e, max_act)
         random_scores = torch.rand(
-            e_valid.shape, device=self.device, generator=self._rng
-        )
+            e_valid.shape, device=self._rng.device, generator=self._rng
+        ).to(self.device)
         random_scores.masked_fill_(~e_valid, -1.0)
         random_actions = random_scores.argmax(dim=-1)          # (B*n_e,)
         return self.padded_adj[flat_e_pos, random_actions]
@@ -2048,6 +2065,12 @@ class VecGraphPursuitEvasionEnv:
             score = torch.where(use_walkout, -d2core, min_dist_to_any_p.float())
 
         score = score.clone()
+        # Optional tie-break hook (None by default: deterministic argmax, i.e.
+        # stay first, then the lowest node id). Scores are integer hop counts,
+        # so noise in [0, 0.5) only reorders equally good moves.
+        tie_noise = getattr(self, "_evader_tie_noise", None)
+        if tie_noise is not None:
+            score = score + tie_noise(score.shape)
         score.masked_fill_(~final_valid, float("-inf"))
         flee_actions = score.view(-1, max_act).argmax(dim=-1)
         return self.padded_adj[flat_e_pos, flee_actions]

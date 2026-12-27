@@ -42,7 +42,6 @@ from extensions.dynagraph.eval_dynamic import (  # noqa: E402
     is_anchor_free,
     load_model,
     make_dyn_greedy_strategy,
-    make_dyn_hungarian_strategy,
 )
 
 P_COLOR = "#1f77b4"
@@ -130,7 +129,7 @@ def main():
     p.add_argument("--cities", nargs="+",
                    default=["barcelona_eixample", "berlin_mitte"])
     p.add_argument("--strategy", default="model",
-                   choices=["model", "hungarian", "greedy"])
+                   choices=["model", "greedy"])
     p.add_argument("--edge_off_frac", type=float, default=0.1)
     p.add_argument("--edge_dwell_off", type=float, default=8.0)
     p.add_argument("--node_off_frac", type=float, default=0.0)
@@ -181,8 +180,6 @@ def main():
             if model is None:
                 model = load_model(args.ckpt_dir, env, args.device)
             fn = make_model_strategy(env, model, deterministic=False)
-        elif args.strategy == "hungarian":
-            fn = make_dyn_hungarian_strategy(env)
         else:
             fn = make_dyn_greedy_strategy(env)
         import torch

@@ -31,7 +31,7 @@ import sys
 import numpy as np
 import torch
 
-REPO = "/home/zdw/codefiles/marl/gpe_mat"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 sys.path.insert(0, REPO)
 os.chdir(REPO)
 
@@ -40,6 +40,7 @@ from experiments.arch_compare_500 import common  # noqa: E402
 from experiments.arch_compare_500.eval_arch import (  # noqa: E402
     build_eval_env, load_model_and_config)
 from experiments.real_networks.osm_traintest import osm_pool  # noqa: E402
+from experiments.real_networks.osm_traintest.ftq import OUT as OUT_DIR, PC  # noqa: E402
 from experiments.real_networks.osm_traintest.eval_osm import pad_entries_to_k  # noqa: E402
 
 
@@ -63,7 +64,6 @@ RNG_BASE = 12345
 K0, M0 = 3, 5                       # trained composition
 COMPS = [(10, 10), (20, 20), (50, 50)]
 CKPT = {"asmat": "osm_asmat", "mat": "osm_mat", "mappo": "osm_mappo_mask"}
-OUT_DIR = os.path.join(REPO, "experiments/real_networks/osm_traintest/results_fresh")
 
 
 def fold_table(gp, ge):
@@ -143,7 +143,7 @@ def main():
     osm_pool.GRAPHS_DIR = os.path.join(fresh, "graphs")
     test_pool, ktest = osm_pool.build_osm_pool(
         "test", n_landmarks=50, device="cpu",
-        cache_path=f"/data/zdw/ft_cache/{args.scale}_pool_test_L50.pt")
+        cache_path=f"{PC}/{args.scale}_pool_test_L50.pt")
     K = max(Kcfg, ktrain, ktest)
     if args.model == "mappo" and K > Kcfg:
         raise SystemExit(
@@ -158,6 +158,7 @@ def main():
     # (its own max degree defines K on the Medium/Large splits).
     init_pool = train_pool if ktrain >= ktest else test_entries
 
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     res = {}
     if os.path.exists(out):
         with open(out) as f:

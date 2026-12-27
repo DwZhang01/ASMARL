@@ -10,8 +10,8 @@ heuristic leaves do not make PUCT-E a formal worst-case opponent.
 
 Rows per city, matched spawns (``rng_base + gi`` reseed before every row):
 
-    Trained_flee   / Hungarian_flee    reference under the paper opponent
-    Trained_puctE  / Hungarian_puctE   same pursuers vs PUCT-E at --esims
+    Trained_flee    reference under the paper opponent
+    Trained_puctE   same pursuers vs PUCT-E at --esims
 
 CPU-only: the evader planner (~0.1 s/move) dominates per-step cost; the
 model forward at B=16 is a few ms on CPU. Resume-safe per-city JSONs.
@@ -42,7 +42,6 @@ from experiments.arch_compare_500.eval_arch import (
 )
 from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, report
 from experiments.real_networks.osm_traintest.eval_osm import pad_entries_to_k
-from compare_strategies import all_pairs_bfs, make_hungarian_strategy
 from extensions.agent_dist_only.env_wrap import make_anchor_free
 from extensions.puct_baseline.puct_multi import PUCTConfig
 from extensions.puct_baseline.env_adapter import (
@@ -162,19 +161,11 @@ def _run_city(gi: int) -> str:
     env.rebind_graph(entry)
     model = _CTX["model"]
 
-    need_dist = any(r.startswith("Hungarian") for r in todo)
-    dist_mat = next_step = None
-    if need_dist:
-        dist_mat, next_step = all_pairs_bfs(entry["adjacency"])
-
     t_city = time.time()
     for row in todo:
         pursuer, opponent = row.split("_")          # e.g. "Trained", "puctE"
         if pursuer == "Trained":
             fn = as_masked(make_model_strategy(env, model, deterministic=False))
-        elif pursuer == "Hungarian":
-            assert dist_mat is not None and next_step is not None
-            fn = as_masked(make_hungarian_strategy(env, dist_mat, next_step))
         else:
             raise ValueError(row)
         fn = _stash_active(env, fn)
@@ -231,7 +222,7 @@ def main():
     p.add_argument("--n_episodes", type=int, default=16)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--rows",
-                   default="Trained_flee,Hungarian_flee,Trained_puctE,Hungarian_puctE")
+                   default="Trained_flee,Trained_puctE")
     p.add_argument("--eval_mode", default="mixed",
                    choices=["static", "rollout", "mixed"])
     p.add_argument("--rollout_cap", type=int, default=24)

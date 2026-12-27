@@ -44,10 +44,16 @@ def load_jointall(ckpt_dir, env, device, *, max_agents=None):
         agent_dist_features=use_agent_dist,
         zero_occupant_id=cfg.get("zero_occupant_id", False),
         zero_agent_id=cfg.get("zero_agent_id", False),
+        **({"score_head": cfg["score_head"]} if cfg.get("score_head", "mlp") != "mlp" else {}),
     ).to(device)
     blob = torch.load(os.path.join(ckpt_dir, "ckpt_final.pt"),
                       map_location=device, weights_only=False)
     model.load_state_dict(blob["model_state_dict"])
+    if cfg.get("norm_style") == "post":
+        # Post-norm runs (--post_norm) reuse the pre-norm module layout; switch the
+        # residual order as strong_evader.evaluate.load_learned does.
+        from extensions.strong_evader.post_norm import set_post_norm
+        set_post_norm(model)
     model.eval()
     return model, cfg
 
@@ -70,6 +76,7 @@ class _FoldedModel:
         lut[1 + gp:] = torch.tensor([k0 + (j % m0) for j in range(ge)],
                                     dtype=torch.long, device=device)
         self.lut = lut
+        self.act_accepts_with_value = getattr(model, "act_accepts_with_value", False)
 
     def act(self, agent_ids=None, neighbor_agent_ids=None, **kw):
         return self.model.act(agent_ids=self.lut[agent_ids + 1],
@@ -98,7 +105,7 @@ def main():
                    help="explicit dataset dir (e.g. dataset_finaltest/small); test-only, overrides --dataset.")
     p.add_argument("--pool_cache", default=None,
                    help="pool cache base (base + _test_L50.pt); with --dataset_dir avoids default cache + races.")
-    p.add_argument("--strategies", default="Trained,Hungarian,Greedy,Random")
+    p.add_argument("--strategies", default="Trained,Greedy,Random")
     p.add_argument("--comps", default=None,
                    help="Explicit comma list of compositions to eval, e.g. "
                         "'5v5' or '10v10,20v20,50v50'. Overrides base+--gen.")

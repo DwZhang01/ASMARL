@@ -29,7 +29,7 @@ import sys
 
 import torch
 
-REPO = "/home/zdw/codefiles/marl/gpe_mat"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 sys.path.insert(0, REPO)
 os.chdir(REPO)
 
@@ -39,7 +39,8 @@ from experiments.real_networks.osm_traintest import osm_pool  # noqa: E402
 from experiments.real_networks.osm_large.eval_huge import pad_entries_to_k  # noqa: E402
 
 MEGA20K = os.path.join(REPO, "experiments/real_networks/dataset_mega/20k")
-SUBSET_ROOT = "/data/zdw/mega_cache"
+SUBSET_ROOT = os.environ.get(
+    "ASMARL_MEGA_CACHE", os.path.join(REPO, "experiments/real_networks/osm_mega/cache"))
 DEFAULT_CITIES = "delhi_connaught,dhaka,hochiminh"
 
 

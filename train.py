@@ -106,13 +106,16 @@ def parse_args():
     p.add_argument("--n_encoder_layers", type=int, default=2)
     p.add_argument("--decoder_layout", default="interleaved",
                    choices=["interleaved", "two_stage"],
-                   help="interleaved (default) = AIAYN layout: post-norm, each "
+                   help="interleaved (default) = AIAYN layout: post-norm unless "
+                        "--norm_first, each "
                         "decoder layer = self-attn + cross-attn + one FFN, "
                         "Linear scoring head (the paper's AS-MAT enc-dec since "
                         "2026-07-14); two_stage = the pre-norm legacy layout "
                         "(self-attn blocks then cross-attn blocks).")
     p.add_argument("--n_decoder_layers", type=int, default=1,
                    help="interleaved decoder depth (decoder_layout=interleaved)")
+    p.add_argument("--norm_first", action="store_true",
+                   help="interleaved layout: use pre-norm in encoder/decoder")
     p.add_argument("--mlp_head", action="store_true",
                    help="interleaved layout: core scoring MLP instead of Linear")
     p.add_argument("--n_decoder_sa_layers", type=int, default=1,
@@ -255,6 +258,7 @@ def main():
             n_heads=args.n_heads,
             n_encoder_layers=args.n_encoder_layers,
             n_decoder_layers=args.n_decoder_layers,
+            norm_first=args.norm_first,
             mlp_head=args.mlp_head,
             max_agents=args.n_pursuers + args.n_evaders + 16,  # headroom
         ).to(device)

@@ -19,7 +19,7 @@ import sys
 import numpy as np
 import torch
 
-REPO = "/home/zdw/codefiles/marl/gpe_mat"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 sys.path.insert(0, REPO)
 os.chdir(REPO)
 
@@ -85,7 +85,8 @@ def perf_cell(ckpt, train_pool, K, test_entries, gp, ge, fold, tag):
                     "len": float(lens.mean())}
     print(f"[{key}] frac {caps.mean()*100:.1f}  clear {clears.mean()*100:.1f}  "
           f"len {lens.mean():.1f}", flush=True)
-    out = "/tmp/claude-1007/-home-zdw-codefiles-marl-gpe-mat/9877a32d-fca4-4a30-b9f0-aa32798afe4b/scratchpad/fold_results.json"
+    out = os.path.join(os.path.dirname(__file__), "results_fresh", "fold_results.json")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as f:
         json.dump(RESULTS, f, indent=2)
 

@@ -34,9 +34,9 @@ from extensions.gnn_pointer.eval_gnn import load_gnn, make_gnn_strategy
 import experiments.real_networks.osm_traintest.osm_pool as _op
 from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool
 
-ROOT = "/home/zdw/codefiles/marl/gpe_mat"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 FT = f"{ROOT}/experiments/real_networks/dataset_finaltest"
-PC = "/data/zdw/ft_cache"
+PC = os.environ.get("ASMARL_FT_CACHE", f"{FT}/.cache")
 RD = f"{ROOT}/experiments/real_networks/osm_traintest/results_fresh"
 N_ENVS = 16
 N_STEPS = 300
@@ -145,6 +145,7 @@ def main():
         out[scale] = row
         print(f"[{scale}] {row}")
 
+    os.makedirs(RD, exist_ok=True)
     path = os.path.join(RD, "deploy_cost.json")
     with open(path, "w") as f:
         json.dump(out, f, indent=1)

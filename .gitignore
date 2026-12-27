@@ -55,3 +55,10 @@ out_*/
 
 # Cross-domain training outputs (regenerate via combinatorial/train.py)
 outputs/
+
+# Local copies of downloaded release files
+ARTIFACT_INFO/
+*.tar.gz
+*.tar.gz.part
+/osm/
+/SHA256SUMS

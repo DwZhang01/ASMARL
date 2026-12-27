@@ -31,6 +31,7 @@ from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, rep
 from ppo_trainer import RolloutBuffer
 from extensions.agent_dist_only.env_wrap import make_anchor_free
 from extensions.joint_all.model import JointAllModel
+from mat_score import SCORE_HEADS  # noqa: E402
 
 
 def parse_args():
@@ -86,6 +87,9 @@ def parse_args():
                         "byte-identical to the pre-flag behavior. 'anchor': "
                         "50-landmark absolute set with agent-dist OFF (d_anchor+4 "
                         "= 54 dims), the Table 4 anchor-backbone recipe.")
+    p.add_argument("--score_head", default="mlp", choices=SCORE_HEADS,
+                   help="Candidate scoring head (mat_score.make_score_head); "
+                        "mlp = headline.")
     p.add_argument("--total_timesteps", type=int, default=50_000_000)
     p.add_argument("--n_envs", type=int, default=64)
     p.add_argument("--rollout_length", type=int, default=256)
@@ -103,6 +107,9 @@ def parse_args():
     # Crash recovery (same convention as the other drivers)
     p.add_argument("--save_interval", type=int, default=300)
     p.add_argument("--resume", action="store_true")
+    p.add_argument("--init_ckpt", default=None,
+                   help="warm start: load ckpt_final.pt weights of this run dir "
+                        "(fresh optimizer and counters)")
     return p.parse_args()
 
 
@@ -149,6 +156,7 @@ def main():
         n_layers=args.n_layers, max_agents=env.n_agents + 16,
         agent_dist_features=use_agent_dist,
         zero_occupant_id=args.zero_occupant_id, zero_agent_id=args.zero_agent_id,
+        score_head=args.score_head,
     ).to(device)
     n_params = sum(p_.numel() for p_ in model.parameters())
     L_tokens = env.n_agents + args.n_pursuers * env.max_actions
@@ -177,7 +185,7 @@ def main():
         "variant": "joint_all", "ar": args.ar,
         "separate_critic": args.separate_critic,
         "zero_occupant_id": args.zero_occupant_id,
-        "zero_agent_id": args.zero_agent_id,
+        "zero_agent_id": args.zero_agent_id, "score_head": args.score_head,
         "features": args.features, "anchor_free": use_agent_dist,
         "zero_type": False, "zero_nearby": False, "feat_dim": env.feat_dim,
         "dataset": "osm_traintest", "split": "train",
@@ -231,6 +239,14 @@ def main():
             print(f"[resume] loaded {steps_found[-1]} -> iteration {start_iter}")
         else:
             print("[resume] no ckpt_step*.pt in save_dir; starting fresh")
+
+    # --- warm start (--init_ckpt): weights only, fresh optimizer and counters;
+    # skipped when a resume above found a checkpoint of this run ---
+    if args.init_ckpt and start_iter == 0 and global_step == 0:
+        blob = torch.load(os.path.join(args.init_ckpt, "ckpt_final.pt"), map_location=device,
+                          weights_only=False)
+        model.load_state_dict(blob["model_state_dict"])
+        print(f"[init] weights from {args.init_ckpt}")
 
     # --- PPO loop (graph index computed per iteration; resume-aligned) ---
     cur_idx = (start_iter // args.swap_every) % len(train_split)

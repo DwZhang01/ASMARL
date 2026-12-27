@@ -20,6 +20,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.distributions import Categorical
 
+from mat_score import make_score_head
 from extensions.gnn_pointer.model import (  # noqa: F401
     _GraphAggCache, _encode_backbone, _make_backbone_layers)
 
@@ -29,7 +30,7 @@ class GNNSepCriticModel(nn.Module):
 
     def __init__(self, d_anchor: int, d_model: int = 128, n_layers: int = 3,
                  dropout: float = 0.0, agent_dist_features: bool = False,
-                 backbone: str = "sage"):
+                 backbone: str = "sage", score_head: str = "mlp"):
         super().__init__()
         self.d_anchor = d_anchor
         self.d_model = d_model
@@ -52,26 +53,30 @@ class GNNSepCriticModel(nn.Module):
             nn.LayerNorm(d_model), nn.Linear(d_model, d_model), nn.GELU(),
             nn.Linear(d_model, 1),
         )
-        self.action_head = nn.Sequential(
-            nn.LayerNorm(d_model), nn.Linear(d_model, d_model // 2), nn.GELU(),
-            nn.Linear(d_model // 2, 1),
-        )
+        self.score_head = score_head
+        self.action_head = make_score_head(d_model, score_head)
 
     # ---- trunks ----
     def _encode_actor(self, obs):
         return _encode_backbone(self.backbone, self.actor_proj, self.actor_layers,
                                 self.actor_norms, self.drop, self._actor_cache,
-                                obs["node_features"], obs["padded_adj"], obs["valid_mask"])
+                                obs["node_features"], obs["padded_adj"], obs["valid_mask"],
+                                norm_first=getattr(self, "norm_first", True))
 
     def _encode_critic(self, obs):
         return _encode_backbone(self.backbone, self.critic_proj, self.critic_layers,
                                 self.critic_norms, self.drop, self._critic_cache,
-                                obs["node_features"], obs["padded_adj"], obs["valid_mask"])
+                                obs["node_features"], obs["padded_adj"], obs["valid_mask"],
+                                norm_first=getattr(self, "norm_first", True))
 
     def _value(self, obs) -> torch.Tensor:
-        h = self._encode_critic(obs)
-        v_node = self.value_head(h).squeeze(-1)                  # (B, N)
-        return v_node.gather(1, obs["agent_pos"]).sum(dim=1, keepdim=True)  # (B, 1)
+        h = self._encode_critic(obs)                              # (B, N, d)
+        # Gather the agent vertices before the (row-wise) value head: same
+        # values as heading every vertex and gathering after, without the
+        # (B, N, d) hidden activations of the head on large graphs.
+        pos = obs["agent_pos"]
+        h_ag = h.gather(1, pos.unsqueeze(-1).expand(-1, -1, h.size(-1)))  # (B, n_agents, d)
+        return self.value_head(h_ag).squeeze(-1).sum(dim=1, keepdim=True)  # (B, 1)
 
     def _logits(self, obs) -> torch.Tensor:
         h = self._encode_actor(obs)
@@ -95,9 +100,12 @@ class GNNSepCriticModel(nn.Module):
         return logits
 
     # ---- PPO interface (mirrors GNNPointerModel) ----
-    def act(self, obs, deterministic: bool = False):
+    act_accepts_with_value = True   # act(..., with_value=False) skips the critic
+
+    def act(self, obs, deterministic: bool = False, with_value: bool = True):
+        """Sample (or argmax) actions; ``with_value=False`` skips the critic trunk."""
         logits = self._logits(obs)
-        v_sum = self._value(obs)
+        v_sum = self._value(obs) if with_value else None
         probs = F.softmax(logits, dim=-1)
         dist = Categorical(probs=probs)
         actions = probs.argmax(dim=-1) if deterministic else dist.sample()

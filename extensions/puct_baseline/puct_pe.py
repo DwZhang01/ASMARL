@@ -64,6 +64,20 @@ INF = 10 ** 9
 # Graph utilities
 # --------------------------------------------------------------------------
 
+
+def int_root_floor(x: int, n: int) -> int:
+    """Largest integer k >= 1 with k**n <= x (exact; no float rounding).
+
+    ``int(x ** (1 / n))`` undercounts exact powers, e.g. 64 ** (1/3) gives
+    3.9999999999999996 -> 3, which kept 27 instead of 64 joint actions.
+    """
+    k = max(1, int(round(x ** (1.0 / n))))
+    while k > 1 and k ** n > x:
+        k -= 1
+    while (k + 1) ** n <= x:
+        k += 1
+    return k
+
 def bfs_all_pairs(adj: Sequence[Sequence[int]]) -> np.ndarray:
     """All-pairs shortest path (hop) distances via repeated BFS. O(n * m)."""
     n = len(adj)
@@ -261,7 +275,7 @@ def pursuer_joint_prior(game: GraphPE, s, cfg: PUCTConfig):
     for ms in per_moves:
         total *= len(ms)
     if total > cfg.max_joint:
-        kper = max(2, int(cfg.max_joint ** (1.0 / len(ps))))
+        kper = max(2, int_root_floor(cfg.max_joint, len(ps)))
         keep = [np.argsort(-pp)[:min(kper, len(pp))] for pp in per_prior]
         per_moves = [m[i] for m, i in zip(per_moves, keep)]
         per_prior = [pp[i] / pp[i].sum() for pp, i in zip(per_prior, keep)]

@@ -41,11 +41,41 @@ from types import SimpleNamespace
 import numpy as np
 from numba import njit
 
+from extensions.puct_baseline.fast_planner_instrumentation import (
+    make_audit_evidence,
+    make_prefix_snapshot,
+    prefix_event_buffer_shape,
+    record_transition_event,
+    select_root_action,
+    validate_instrumented_inputs,
+)
+
 F_STAY_OK = True  # slot 0 = stay, mirroring the env layout
 
 # eval_mode codes
 EV_STATIC, EV_ROLLOUT, EV_MIXED = 0, 1, 2
 _JOINT_SCRATCH_ROWS = 512
+
+
+@njit(cache=True)
+def _int_root_floor(x, n):
+    """Largest integer k >= 1 with k**n <= x, without float rounding.
+
+    ``int(x ** (1 / n))`` gives 3 for 64 ** (1/3), so a three-pursuer root
+    kept 27 instead of 64 joint actions.
+    """
+    k = 1
+    while True:
+        p = 1
+        over = False
+        for _ in range(n):
+            p *= k + 1
+            if p > x:
+                over = True
+                break
+        if over:
+            return k
+        k += 1
 
 
 def _precap_joint_width(n_agents: int, max_legal: int, max_joint: int) -> int:
@@ -55,7 +85,7 @@ def _precap_joint_width(n_agents: int, max_legal: int, max_joint: int) -> int:
     full = int(max_legal) ** int(n_agents)
     if full <= max_joint:
         return full
-    kper = max(2, int(max_joint ** (1.0 / n_agents)))
+    kper = max(2, _int_root_floor(max_joint, n_agents))
     return min(kper, max_legal) ** n_agents
 
 
@@ -125,6 +155,113 @@ def _flee_joint(padded, valid, D, r, avoid, in2core, d2c, ps, es, cap, out):
         out[cnt] = padded[e, best_slot]
         cnt += 1
     return cnt
+
+
+@njit(cache=True)
+def _spread_joint(padded, valid, D, r, h_in, phi, d2h, ps, es, cap, out):
+    """Env-exact ``core_spread`` joint move for UNCAPTURED evaders; returns count.
+
+    Mirrors ``extensions.strong_evader.evaders.evader_targets(kind="core_spread",
+    safe_cap=2)``: ``h_in`` marks the corner-free core ``H``, ``phi`` maps a
+    vertex to its retraction in ``H`` (a pursuer's shadow), ``d2h`` is the
+    distance to ``H``. Scores are integers (shadow distance capped at two,
+    times n + 1, plus the territory), ties go to the first slot.
+    """
+    m = ps.shape[0]
+    k = es.shape[0]
+    K = padded.shape[1]
+    n = D.shape[0]
+    dmin_s = np.empty(n, np.float64)           # nearest shadow over H, -1 outside H
+    for v in range(n):
+        if h_in[v] == 0:
+            dmin_s[v] = -1.0
+            continue
+        best = 1 << 30
+        for i in range(m):
+            d_ = D[phi[ps[i]], v]
+            if d_ < best:
+                best = d_
+        dmin_s[v] = float(best)
+    limit = np.empty(n, np.float64)
+    sc = np.empty(K, np.float64)
+    safe = np.zeros(K, np.bool_)
+    cnt = 0
+    for j in range(k):
+        if cap[j]:
+            continue
+        e = es[j]
+        # vertices another live evader reaches first (ties to the lower index)
+        for v in range(n):
+            lim = dmin_s[v]
+            if lim >= 0.0:
+                for q in range(k):
+                    if q == j or cap[q]:
+                        continue
+                    dq = D[es[q], v] + (0.5 if q > j else -0.5)
+                    if dq < lim:
+                        lim = dq
+            limit[v] = lim
+        has_safe = False
+        has_core_safe = False
+        cur_core = h_in[e] != 0
+        for s in range(K):
+            safe[s] = False
+            sc[s] = 0.0
+            if not valid[e, s]:
+                continue
+            c = padded[e, s]
+            dreal = 1 << 30
+            dsh = 1 << 30
+            for i in range(m):
+                d1 = D[c, ps[i]]
+                if d1 < dreal:
+                    dreal = d1
+                d2 = D[c, phi[ps[i]]]
+                dd = d1 if d1 < d2 else d2
+                if dd < dsh:
+                    dsh = dd
+            if dreal > r:
+                safe[s] = True
+                has_safe = True
+                if h_in[c] != 0:
+                    has_core_safe = True
+            thr = float(dsh) if dsh < 2 else 2.0
+            terr = 0
+            for v in range(n):
+                if D[c, v] < limit[v]:
+                    terr += 1
+            sc[s] = thr * float(n + 1) + float(terr)
+        use_walkout = (not has_core_safe) and (not cur_core)
+        best_slot = -1
+        best_score = -3.0e38
+        for s in range(K):
+            if not valid[e, s]:
+                continue
+            c = padded[e, s]
+            if has_core_safe:
+                ok = safe[s] and h_in[c] != 0
+            elif has_safe:
+                ok = safe[s]
+            else:
+                ok = True
+            if not ok:
+                continue
+            score = -d2h[c] if use_walkout else sc[s]
+            if score > best_score:              # first-index argmax
+                best_score = score
+                best_slot = s
+        out[cnt] = padded[e, best_slot]
+        cnt += 1
+    return cnt
+
+
+@njit(cache=True)
+def _known_joint(opp_kind, padded, valid, D, r, avoid, in2core, d2c, h_in, phi, d2h,
+                 ps, es, cap, out):
+    """The known opponent's joint move: env flee (0) or ``core_spread`` (1)."""
+    if opp_kind == 1:
+        return _spread_joint(padded, valid, D, r, h_in, phi, d2h, ps, es, cap, out)
+    return _flee_joint(padded, valid, D, r, avoid, in2core, d2c, ps, es, cap, out)
 
 
 # ==========================================================================
@@ -374,7 +511,7 @@ def _joint_prior(padded, valid, D, targets, tcnt, agents, na, beta, sign,
         else:
             total *= c
     if total > max_joint:
-        kper = int(math.pow(max_joint, 1.0 / na))
+        kper = _int_root_floor(max_joint, na)
         if kper < 2:
             kper = 2
         idx = np.empty(K, np.int64)
@@ -487,7 +624,8 @@ def _evader_joint_prior(padded, valid, D, r, avoid, in2core, d2c,
 
 @njit(cache=True)
 def _rollout(padded, valid, D, r, diam, T, g_ply, cap_r, eps,
-             ps0, es0, cap0, t0, phase0, known_opp, avoid, in2core, d2c):
+             ps0, es0, cap0, t0, phase0, known_opp, avoid, in2core, d2c,
+             opp_kind, h_in, phi, d2h, transition_events, event_count, audit):
     m = ps0.shape[0]
     k = es0.shape[0]
     K = padded.shape[1]
@@ -497,11 +635,20 @@ def _rollout(padded, valid, D, r, diam, T, g_ply, cap_r, eps,
     t = t0
     phase = phase0
     disc = 1.0
+    pursuer_evaluations = 0
+    evader_evaluations = 0
     unc = np.empty(k, np.int64)
     for _ in range(cap_r):
         ht, tv = _terminal_value(cap, t, phase, T)
         if ht:
-            return disc * tv
+            return (disc * tv, pursuer_evaluations, evader_evaluations,
+                    event_count)
+        phase_before = phase
+        if audit:
+            ps_before = ps.copy()
+            es_before = es.copy()
+            cap_before = cap.copy()
+            t_before = t
         cnt = 0
         for j in range(k):
             if not cap[j]:
@@ -537,8 +684,8 @@ def _rollout(padded, valid, D, r, diam, T, g_ply, cap_r, eps,
         elif known_opp == 1:
             # Known-opponent model: the evader team plays the EXACT env flee.
             fj = np.empty(k, np.int64)
-            fc = _flee_joint(padded, valid, D, r, avoid, in2core, d2c,
-                             ps, es, cap, fj)
+            fc = _known_joint(opp_kind, padded, valid, D, r, avoid, in2core, d2c,
+                              h_in, phi, d2h, ps, es, cap, fj)
             cc = 0
             for j in range(k):
                 if not cap[j] and cc < fc:
@@ -581,11 +728,24 @@ def _rollout(padded, valid, D, r, diam, T, g_ply, cap_r, eps,
             _capture_sweep(D, r, ps, es, cap)
             t += 1
             phase = 0
+        if audit:
+            if phase_before == 0:
+                pursuer_evaluations += 1
+            else:
+                evader_evaluations += 1
+            # 3=P rollout transition, 4=E rollout transition.
+            kind = 3 if phase_before == 0 else 4
+            event_count = record_transition_event(
+                transition_events, event_count, kind,
+                t_before, phase_before, ps_before, es_before, cap_before,
+                t, phase, ps, es, cap)
         disc *= g_ply
     ht, tv = _terminal_value(cap, t, phase, T)
     if ht:
-        return disc * tv
-    return disc * _static_eval(D, r, diam, T, ps, es, cap, t, phase)
+        return (disc * tv, pursuer_evaluations, evader_evaluations,
+                event_count)
+    return (disc * _static_eval(D, r, diam, T, ps, es, cap, t, phase),
+            pursuer_evaluations, evader_evaluations, event_count)
 
 
 # ==========================================================================
@@ -596,9 +756,14 @@ def _rollout(padded, valid, D, r, diam, T, g_ply, cap_r, eps,
 def _plan(padded, valid, D, in2core, d2c, avoid,
           ps0, es0, cap0, t0,
           n_sims, c_puct, gamma, beta_p, beta_e, floor, max_joint,
-          eval_mode, cap_r, eps, r, T, diam, seed, known_opp, out_action,
-          out_root_acts, out_root_n, out_root_cnt,
-          root_acts, root_priors, root_count):
+          eval_mode, cap_r, eps, r, T, diam, seed, known_opp,
+          opp_kind, h_in, phi, d2h, out_action,
+          out_root_acts, out_root_slots, out_root_p, out_root_n, out_root_w,
+          out_root_cnt, export_root_slots,
+          root_acts, root_priors, root_count,
+          prefix_targets, out_prefix_acts, out_prefix_p, out_prefix_n,
+          out_prefix_w, out_prefix_cnt, out_prefix_counters,
+          out_prefix_event_count, transition_events, audit_until):
     np.random.seed(seed)
     m = ps0.shape[0]
     k = es0.shape[0]
@@ -606,6 +771,7 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
     AMAX = max_joint + 1                     # room for the forced flee joint
     NMAX = n_sims + 2
     W = m if m > k else k
+    audit = transition_events.shape[0] > 0
 
     n_ps = np.empty((NMAX, m), np.int64)
     n_es = np.empty((NMAX, k), np.int64)
@@ -621,6 +787,11 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
     n_N = np.zeros((NMAX, AMAX), np.float64)
     n_W = np.zeros((NMAX, AMAX), np.float64)
     n_child = np.full((NMAX, AMAX), -1, np.int64)
+    # Number of primitive half-ply transitions represented by the incoming
+    # tree edge.  Ordinary edges are one; a non-terminal known-Flee folded
+    # edge is P then E and therefore two.
+    n_edge_calls = (np.zeros(NMAX, np.int64) if audit
+                    else np.empty(0, np.int64))
 
     jact = np.empty((_JOINT_SCRATCH_ROWS, W), np.int64)
     jp = np.empty(_JOINT_SCRATCH_ROWS, np.float64)
@@ -639,8 +810,19 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
     n_hterm[0] = ht
     n_term[0] = tv
     n_nodes = 1
+    primitive_tree_p_traversals = 0
+    primitive_tree_e_traversals = 0
+    tree_p_evaluations = 0
+    tree_e_evaluations = 0
+    rollout_p_evaluations = 0
+    rollout_e_evaluations = 0
+    event_count = 0
+    prefix_cursor = 0
+    max_depth = 0                            # deepest leaf reached (edges)
+    sum_depth = 0                            # summed over simulations
 
     for _sim in range(n_sims + 1):           # +1: first pass expands the root
+        audit_step = audit and _sim <= audit_until
         node = 0
         depth = 0
         v_node = 0.0
@@ -688,18 +870,33 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
                     v_p = _static_eval(D, r, diam, T, n_ps[node], n_es[node],
                                        n_cap[node], n_t[node], n_ph[node])
                 elif eval_mode == EV_ROLLOUT:
-                    v_p = _rollout(padded, valid, D, r, diam, T, g_ply,
-                                   cap_r, eps, n_ps[node], n_es[node],
-                                   n_cap[node], n_t[node], n_ph[node],
-                                   known_opp, avoid, in2core, d2c)
+                    (v_p, rollout_p, rollout_e,
+                     event_count) = _rollout(
+                        padded, valid, D, r, diam, T, g_ply,
+                        cap_r, eps, n_ps[node], n_es[node],
+                        n_cap[node], n_t[node], n_ph[node],
+                        known_opp, avoid, in2core, d2c,
+                        opp_kind, h_in, phi, d2h,
+                        transition_events, event_count, audit_step)
+                    if audit_step:
+                        rollout_p_evaluations += rollout_p
+                        rollout_e_evaluations += rollout_e
                 else:
-                    v_p = 0.5 * _static_eval(D, r, diam, T, n_ps[node],
-                                             n_es[node], n_cap[node],
-                                             n_t[node], n_ph[node]) + \
-                        0.5 * _rollout(padded, valid, D, r, diam, T, g_ply,
-                                       cap_r, eps, n_ps[node], n_es[node],
-                                       n_cap[node], n_t[node], n_ph[node],
-                                       known_opp, avoid, in2core, d2c)
+                    (rollout_value, rollout_p, rollout_e,
+                     event_count) = _rollout(
+                        padded, valid, D, r, diam, T, g_ply,
+                        cap_r, eps, n_ps[node], n_es[node],
+                        n_cap[node], n_t[node], n_ph[node],
+                        known_opp, avoid, in2core, d2c,
+                        opp_kind, h_in, phi, d2h,
+                        transition_events, event_count, audit_step)
+                    if audit_step:
+                        rollout_p_evaluations += rollout_p
+                        rollout_e_evaluations += rollout_e
+                    v_p = 0.5 * _static_eval(
+                        D, r, diam, T, n_ps[node], n_es[node],
+                        n_cap[node], n_t[node], n_ph[node]) + \
+                        0.5 * rollout_value
                 v_node = v_p if n_ph[node] == 0 else -v_p
                 break
             # ---- select ----
@@ -734,21 +931,27 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
                     n_es[ch] = n_es[node]
                     n_cap[ch] = n_cap[node]
                     _capture_sweep(D, r, n_ps[ch], n_es[ch], n_cap[ch])
+                    if audit_step:
+                        n_edge_calls[ch] = 1
+                        tree_p_evaluations += 1
                     all_c = True
                     for j in range(k):
                         if not n_cap[ch, j]:
                             all_c = False
                             break
                     if not all_c:
-                        fc = _flee_joint(padded, valid, D, r, avoid, in2core,
-                                         d2c, n_ps[ch], n_es[ch], n_cap[ch],
-                                         fj)
+                        fc = _known_joint(opp_kind, padded, valid, D, r, avoid,
+                                          in2core, d2c, h_in, phi, d2h,
+                                          n_ps[ch], n_es[ch], n_cap[ch], fj)
                         cc = 0
                         for j in range(k):
                             if not n_cap[ch, j] and cc < fc:
                                 n_es[ch, j] = fj[cc]
                                 cc += 1
                         _capture_sweep(D, r, n_ps[ch], n_es[ch], n_cap[ch])
+                        if audit_step:
+                            n_edge_calls[ch] = 2
+                            tree_e_evaluations += 1
                     n_t[ch] = n_t[node] + 1
                     n_ph[ch] = 0
                 elif ph == 0:
@@ -759,6 +962,9 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
                     _capture_sweep(D, r, n_ps[ch], n_es[ch], n_cap[ch])
                     n_t[ch] = n_t[node]
                     n_ph[ch] = 1
+                    if audit_step:
+                        n_edge_calls[ch] = 1
+                        tree_p_evaluations += 1
                 else:
                     n_ps[ch] = n_ps[node]
                     cc = 0
@@ -772,11 +978,52 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
                     _capture_sweep(D, r, n_ps[ch], n_es[ch], n_cap[ch])
                     n_t[ch] = n_t[node] + 1
                     n_ph[ch] = 0
+                    if audit_step:
+                        n_edge_calls[ch] = 1
+                        tree_e_evaluations += 1
                 ht, tv = _terminal_value(n_cap[ch], n_t[ch], n_ph[ch], T)
                 n_hterm[ch] = ht
                 n_term[ch] = tv
                 n_child[node, best] = ch
+            # Count primitive tree half-plies, including those represented by
+            # cached or known-opponent folded edges.
+            if audit_step:
+                ph = n_ph[node]
+                if ph == 0:
+                    primitive_tree_p_traversals += 1
+                    if n_edge_calls[ch] == 2:
+                        primitive_tree_e_traversals += 1
+                else:
+                    primitive_tree_e_traversals += 1
+                if ph == 0 and known_opp == 1:
+                    # Reconstruct the deterministic intermediate P state so a
+                    # folded cached edge still emits its two primitive events.
+                    mid_ps = np.empty(m, np.int64)
+                    for a in range(m):
+                        mid_ps[a] = n_act[node, best, a]
+                    mid_es = n_es[node].copy()
+                    mid_cap = n_cap[node].copy()
+                    _capture_sweep(D, r, mid_ps, mid_es, mid_cap)
+                    event_count = record_transition_event(
+                        transition_events, event_count, 1,
+                        n_t[node], 0, n_ps[node], n_es[node], n_cap[node],
+                        n_t[node], 1, mid_ps, mid_es, mid_cap)
+                    if n_edge_calls[ch] == 2:
+                        event_count = record_transition_event(
+                            transition_events, event_count, 2,
+                            n_t[node], 1, mid_ps, mid_es, mid_cap,
+                            n_t[ch], 0, n_ps[ch], n_es[ch], n_cap[ch])
+                else:
+                    kind = 1 if ph == 0 else 2
+                    event_count = record_transition_event(
+                        transition_events, event_count, kind,
+                        n_t[node], ph, n_ps[node], n_es[node], n_cap[node],
+                        n_t[ch], n_ph[ch],
+                        n_ps[ch], n_es[ch], n_cap[ch])
             node = ch
+        if depth > max_depth:
+            max_depth = depth
+        sum_depth += depth
         # ---- backup ----
         # Paranoid mode: negamax with per-half-move discount. Known-opponent
         # mode: every edge is one full round of a single-team search, so the
@@ -791,6 +1038,41 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
             pa_ = path_a[d_]
             n_N[pn_, pa_] += 1.0
             n_W[pn_, pa_] += v
+        # Prefix checkpoints are taken after exactly ``_sim`` backed-up root
+        # traversals.  Iteration zero only expands/evaluates the root.
+        if (prefix_cursor < prefix_targets.shape[0]
+                and _sim == prefix_targets[prefix_cursor]):
+            prc = n_nact[0]
+            out_prefix_cnt[prefix_cursor] = prc
+            out_prefix_counters[prefix_cursor, 0] = primitive_tree_p_traversals
+            out_prefix_counters[prefix_cursor, 1] = primitive_tree_e_traversals
+            out_prefix_counters[prefix_cursor, 2] = tree_p_evaluations
+            out_prefix_counters[prefix_cursor, 3] = tree_e_evaluations
+            out_prefix_counters[prefix_cursor, 4] = rollout_p_evaluations
+            out_prefix_counters[prefix_cursor, 5] = rollout_e_evaluations
+            out_prefix_event_count[prefix_cursor] = event_count
+            for i in range(prc):
+                out_prefix_p[prefix_cursor, i] = n_P[0, i]
+                out_prefix_n[prefix_cursor, i] = n_N[0, i]
+                out_prefix_w[prefix_cursor, i] = n_W[0, i]
+                for a in range(m):
+                    out_prefix_acts[prefix_cursor, i, a] = n_act[0, i, a]
+            prefix_cursor += 1
+    # Depth of the most-visited line: follow the child with the most visits
+    # (first-max) until a node none of whose children was visited.
+    pv_depth = 0
+    node = 0
+    while n_exp[node] and not n_hterm[node]:
+        bi = -1
+        bn = 0.0
+        for i in range(n_nact[node]):
+            if n_N[node, i] > bn:
+                bn = n_N[node, i]
+                bi = i
+        if bi < 0 or n_child[node, bi] < 0:
+            break
+        node = n_child[node, bi]
+        pv_depth += 1
     # best root action by visit count (first-max)
     best = 0
     bn = -1.0
@@ -807,10 +1089,27 @@ def _plan(padded, valid, D, in2core, d2c, avoid,
         rc = out_root_n.shape[0]
     out_root_cnt[0] = rc
     for i in range(rc):
+        out_root_p[i] = n_P[0, i]
         out_root_n[i] = n_N[0, i]
+        out_root_w[i] = n_W[0, i]
         for a in range(m):
             out_root_acts[i, a] = n_act[0, i, a]
-    return n_nodes
+            if export_root_slots:
+                root = ps0[a]
+                slot = -1
+                for candidate in range(padded.shape[1]):
+                    if (valid[root, candidate]
+                            and padded[root, candidate] == n_act[0, i, a]):
+                        slot = candidate
+                        break
+                if slot < 0:
+                    raise RuntimeError("root action has no adjacency slot")
+                out_root_slots[i, a] = slot
+    return (n_nodes, primitive_tree_p_traversals,
+            primitive_tree_e_traversals,
+            tree_p_evaluations, tree_e_evaluations,
+            rollout_p_evaluations, rollout_e_evaluations,
+            event_count, prefix_cursor, max_depth, sum_depth, pv_depth)
 
 
 class FastMultiPUCTPursuer:
@@ -825,7 +1124,8 @@ class FastMultiPUCTPursuer:
                  capture_radius=0, cfg=None, avoid_pendant=False,
                  in_2core=None, dist_to_2core=None, known_opponent=False,
                  select="argmax", root_temp=0.7, stuck_patience=20,
-                 allow_large_teams=False):
+                 allow_large_teams=False, known_rule="flee", core_in=None,
+                 core_phi=None, core_d2h=None):
         self.padded = np.ascontiguousarray(padded_adj, dtype=np.int64)
         self.valid = np.ascontiguousarray(valid_mask, dtype=np.bool_)
         self.D = np.ascontiguousarray(D, dtype=np.int32)
@@ -858,6 +1158,20 @@ class FastMultiPUCTPursuer:
         # opponent). Even more privileged than the paranoid model; the
         # in-reach ceiling of the non-learning class against Flee.
         self.known_opp = 1 if known_opponent else 0
+        # Which deterministic rule the known opponent plays: the env flee, or
+        # the Voronoi evader ``core_spread`` (needs its corner-free core arrays).
+        # An oracle diagnostic: the search is told the evader's exact rule.
+        if known_rule not in ("flee", "core_spread"):
+            raise ValueError(f"known_rule must be 'flee' or 'core_spread', got {known_rule!r}")
+        self.opp_kind = 1 if known_rule == "core_spread" else 0
+        if self.opp_kind == 1 and (core_in is None or core_phi is None or core_d2h is None):
+            raise ValueError("known_rule='core_spread' needs core_in, core_phi and core_d2h")
+        self.h_in = (np.ascontiguousarray(core_in, dtype=np.uint8) if core_in is not None
+                     else np.zeros(1, np.uint8))
+        self.phi = (np.ascontiguousarray(core_phi, dtype=np.int64) if core_phi is not None
+                    else np.zeros(1, np.int64))
+        self.d2h = (np.ascontiguousarray(core_d2h, dtype=np.float64) if core_d2h is not None
+                    else np.zeros(1, np.float64))
         # Root-action selection mode. "argmax" = in-numba first-max (legacy
         # constructor default). "temp" = visit-count sampling N^(1/tau), the
         # protocol used by the current paper tables.
@@ -875,8 +1189,19 @@ class FastMultiPUCTPursuer:
         self._ctr = 0
         amax = self.max_joint + 1
         self._racts = np.empty((amax, 8), np.int64)
+        self._rslots = np.empty((amax, 8), np.int64)
+        self._rp = np.empty(amax, np.float64)
         self._rn = np.empty(amax, np.float64)
+        self._rw = np.empty(amax, np.float64)
         self._rcnt = np.empty(1, np.int64)
+        # Rank-stable empty buffers keep legacy/timed calls out of the much
+        # heavier transition-prefix recording path.
+        self._no_prefix_targets = np.empty(0, np.int64)
+        self._no_prefix_acts = np.empty((0, 0, 0), np.int64)
+        self._no_prefix_f64 = np.empty((0, 0), np.float64)
+        self._no_prefix_i64 = np.empty(0, np.int64)
+        self._no_prefix_counters = np.empty((0, 6), np.int64)
+        self._no_transition_events = np.empty((0, 0), np.int64)
         self._joint_diag = {
             "calls": 0,
             "full_log10_sum": 0.0,
@@ -887,24 +1212,103 @@ class FastMultiPUCTPursuer:
             "coverage_log10_sum": 0.0,
             "coverage_log10_min": np.inf,
         }
+        self._depth_diag = {"calls": 0, "max_sum": 0, "max_max": 0,
+                            "mean_sum": 0.0, "pv_sum": 0}
         # minimal .game shim for make_puct_strategy's slot mapping
         self.game = SimpleNamespace(padded_adj=self.padded,
                                     avoid_pendant=self.avoid)
 
     def act(self, pursuers, evaders, captured, t, *,
-            root_actions=None, root_priors=None):
+            root_actions=None, root_priors=None,
+            trace_planner_id=None, trace_planner_config_sha256=None):
+        """Legacy action API.
+
+        Its counter-derived search seed and (for ``select='temp'``) selector
+        RNG are intentionally unchanged.  Matched timing should instead call
+        :meth:`act_seeded`, whose per-decision RNG inputs are explicit.
+        """
+        return self._act_impl(
+            pursuers, evaders, captured, t,
+            root_actions=root_actions, root_priors=root_priors,
+            trace_planner_id=trace_planner_id,
+            trace_planner_config_sha256=trace_planner_config_sha256,
+            explicit_search_seed=None, action_raw_u53=None,
+            prefix_backups=(), mode="legacy")
+
+    def act_seeded(self, pursuers, evaders, captured, t, *,
+                   search_seed, action_raw_u53=None,
+                   root_actions=None, root_priors=None):
+        """Return only the action for one explicitly seeded timed search."""
+        search_seed, action_raw_u53, _ = validate_instrumented_inputs(
+            n_sims=self.n_sims, select=self.select, root_temp=self.root_temp,
+            search_seed=search_seed, action_raw_u53=action_raw_u53,
+            prefix_backups=())
+        return self._act_impl(
+            pursuers, evaders, captured, t,
+            root_actions=root_actions, root_priors=root_priors,
+            trace_planner_id=None, trace_planner_config_sha256=None,
+            explicit_search_seed=search_seed, action_raw_u53=action_raw_u53,
+            prefix_backups=(), mode="seeded")
+
+    def audit_prefixes(self, pursuers, evaders, captured, t, *,
+                       search_seed, prefix_backups, action_raw_u53=None,
+                       root_actions=None, root_priors=None):
+        """Run the heavyweight simulation-prefix audit outside the timer.
+
+        This API never derives RNG state from ``n_sims`` and never
+        advances the legacy ``_ctr`` stream.  ``prefix_backups`` names root
+        backup counts to snapshot inside this *single* search; e.g. a H512
+        call can request ``(64, 256, 512)``.  For visit-temperature selection,
+        ``action_raw_u53`` is the caller-supplied integer uniform in
+        ``[0, 2**53)``; visit-argmax must leave it as ``None``.
+        """
+        search_seed, action_raw_u53, prefix_backups = validate_instrumented_inputs(
+            n_sims=self.n_sims, select=self.select, root_temp=self.root_temp,
+            search_seed=search_seed, action_raw_u53=action_raw_u53,
+            prefix_backups=prefix_backups)
+        if not prefix_backups:
+            raise ValueError("audit_prefixes requires at least one prefix")
+        return self._act_impl(
+            pursuers, evaders, captured, t,
+            root_actions=root_actions, root_priors=root_priors,
+            trace_planner_id=None, trace_planner_config_sha256=None,
+            explicit_search_seed=search_seed, action_raw_u53=action_raw_u53,
+            prefix_backups=prefix_backups, mode="audit")
+
+    def _act_impl(self, pursuers, evaders, captured, t, *,
+                  root_actions, root_priors, trace_planner_id,
+                  trace_planner_config_sha256, explicit_search_seed,
+                  action_raw_u53, prefix_backups, mode):
+        seeded = mode != "legacy"
+        audit = mode == "audit"
+        trace_requested = (trace_planner_id is not None or
+                           trace_planner_config_sha256 is not None)
+        if trace_requested:
+            if not isinstance(trace_planner_id, str) or not trace_planner_id:
+                raise ValueError("trace_planner_id must be a non-empty string")
+            digest = trace_planner_config_sha256
+            if not isinstance(digest, str) or len(digest) != 64 or any(
+                    c not in "0123456789abcdef" for c in digest):
+                raise ValueError(
+                    "trace_planner_config_sha256 must be a lowercase SHA-256")
+        return_trace = trace_requested or audit
         ps = np.asarray(pursuers, dtype=np.int64)
         es = np.asarray(evaders, dtype=np.int64)
         cap = np.asarray(captured, dtype=np.bool_)
-        if cap.all():
+        if cap.all() or (seeded and int(t) >= self.T):
+            if seeded:
+                raise ValueError("seeded search requires a non-terminal root")
             return tuple(int(p) for p in ps), None
+        # An unseeded caller past the horizon still gets a plan with one move
+        # left; at t >= T the search would expand no node.
+        t = min(int(t), self.T - 1)
         m = ps.shape[0]
         legal_counts = [int(self.valid[int(u)].sum()) for u in ps]
         full_log10 = float(sum(math.log10(c) for c in legal_counts))
         if full_log10 <= math.log10(self.max_joint):
             retained_counts = legal_counts
         else:
-            kper = max(2, int(self.max_joint ** (1.0 / m)))
+            kper = max(2, _int_root_floor(self.max_joint, m))
             retained_counts = [min(kper, c) for c in legal_counts]
         precap_log10 = float(sum(math.log10(c) for c in retained_counts))
         # _joint_prior enumerates the per-agent top-k Cartesian product before
@@ -930,6 +1334,7 @@ class FastMultiPUCTPursuer:
                         "the diagnostic top-M beam builder.")
         if self._racts.shape[1] < m:
             self._racts = np.empty((self.max_joint + 1, m), np.int64)
+            self._rslots = np.empty((self.max_joint + 1, m), np.int64)
         out = np.empty(m, np.int64)
         if root_actions is None and root_priors is None:
             racts = np.empty((0, m), np.int64)
@@ -959,15 +1364,70 @@ class FastMultiPUCTPursuer:
                             f"illegal root action {racts[i, a]} for pursuer {a} at {u}")
             rprior = rprior / rprior.sum()
             rcount = len(racts)
-        self._ctr += 1
-        seed = (self.seed * 1_000_003 + self._ctr) % (2 ** 31 - 1)
-        _plan(self.padded, self.valid, self.D, self.in2core, self.d2c,
+        if seeded:
+            seed = explicit_search_seed
+        else:
+            self._ctr += 1
+            seed = (self.seed * 1_000_003 + self._ctr) % (2 ** 31 - 1)
+
+        n_prefix = len(prefix_backups) if audit else 0
+        if n_prefix:
+            prefix_targets = np.ascontiguousarray(prefix_backups,
+                                                  dtype=np.int64)
+            prefix_acts = np.empty(
+                (n_prefix, self.max_joint + 1, m), np.int64)
+            prefix_p = np.empty(
+                (n_prefix, self.max_joint + 1), np.float64)
+            prefix_n = np.empty_like(prefix_p)
+            prefix_w = np.empty_like(prefix_p)
+            prefix_cnt = np.empty(n_prefix, np.int64)
+            prefix_counters = np.empty((n_prefix, 6), np.int64)
+            prefix_event_count = np.empty(n_prefix, np.int64)
+            audit_until = prefix_backups[-1]
+            event_shape = prefix_event_buffer_shape(
+                audit_until, self.cap_r, m, es.shape[0])
+            transition_events = np.empty(event_shape, np.int64)
+        else:
+            audit_until = -1
+            prefix_targets = self._no_prefix_targets
+            prefix_acts = self._no_prefix_acts
+            prefix_p = self._no_prefix_f64
+            prefix_n = self._no_prefix_f64
+            prefix_w = self._no_prefix_f64
+            prefix_cnt = self._no_prefix_i64
+            prefix_counters = self._no_prefix_counters
+            prefix_event_count = self._no_prefix_i64
+            transition_events = self._no_transition_events
+
+        (n_nodes, primitive_tree_p_traversals,
+         primitive_tree_e_traversals,
+         tree_p_evaluations, tree_e_evaluations,
+         rollout_p_evaluations, rollout_e_evaluations,
+         event_count, prefixes_written,
+         max_depth, sum_depth, pv_depth) = _plan(
+              self.padded, self.valid, self.D, self.in2core, self.d2c,
               self.avoid, ps, es, cap, int(t),
               self.n_sims, self.c_puct, self.gamma, self.beta_p, self.beta_e,
               self.floor, self.max_joint, self.eval_mode, self.cap_r,
-              self.eps, self.r, self.T, self.diam, seed, self.known_opp, out,
-              self._racts, self._rn, self._rcnt,
-              racts, rprior, rcount)
+              self.eps, self.r, self.T, self.diam, seed, self.known_opp,
+              self.opp_kind, self.h_in, self.phi, self.d2h, out,
+              self._racts, self._rslots, self._rp, self._rn, self._rw,
+              self._rcnt, seeded,
+              racts, rprior, rcount,
+              prefix_targets, prefix_acts, prefix_p, prefix_n, prefix_w,
+              prefix_cnt, prefix_counters, prefix_event_count,
+              transition_events, audit_until)
+        if audit and prefixes_written != n_prefix:
+            raise RuntimeError(
+                f"search wrote {prefixes_written}/{n_prefix} prefixes")
+        # Tree depth in half-moves: a known-opponent edge folds a full round.
+        hm = 2 if self.known_opp == 1 else 1
+        dd = self._depth_diag
+        dd["calls"] += 1
+        dd["max_sum"] += hm * int(max_depth)
+        dd["max_max"] = max(dd["max_max"], hm * int(max_depth))
+        dd["mean_sum"] += hm * float(sum_depth) / (self.n_sims + 1)
+        dd["pv_sum"] += hm * int(pv_depth)
         rc = max(int(self._rcnt[0]), 1)
         coverage_log10 = math.log10(rc) - full_log10
         diag = self._joint_diag
@@ -980,10 +1440,106 @@ class FastMultiPUCTPursuer:
         diag["coverage_log10_sum"] += coverage_log10
         diag["coverage_log10_min"] = min(
             diag["coverage_log10_min"], coverage_log10)
-        if self.select != "argmax":
+        if seeded:
+            out = select_root_action(
+                self._racts[:rc], self._rslots[:rc], self._rn[:rc], m,
+                self.select, self.root_temp, action_raw_u53)
+        elif self.select != "argmax":
             out = self._select_alt(out, cap, int(t), m)
         self._prev_ps = tuple(sorted(int(p) for p in ps))
-        return tuple(int(x) for x in out), None
+        action = tuple(int(x) for x in out)
+        if mode == "seeded":
+            return action
+        if not return_trace:
+            return action, None
+
+        prefix_snapshots = ()
+        instrumentation = None
+        if audit:
+            instrumentation = make_audit_evidence(
+                requested_budget=self.n_sims,
+                root_visits=self._rn[:rc],
+                search_seed=seed,
+                action_raw_u53=action_raw_u53,
+            )
+            snapshots = [
+                make_prefix_snapshot(
+                    backups=backups,
+                    max_joint=self.max_joint,
+                    root_ps=ps,
+                    padded=self.padded,
+                    valid=self.valid,
+                    actions=prefix_acts[pidx],
+                    priors=prefix_p[pidx],
+                    visits_f64=prefix_n[pidx],
+                    value_sum=prefix_w[pidx],
+                    retained_count=int(prefix_cnt[pidx]),
+                    counters=prefix_counters[pidx],
+                    event_count=int(prefix_event_count[pidx]),
+                    transition_events=transition_events,
+                )
+                for pidx, backups in enumerate(prefix_backups)
+            ]
+            prefix_snapshots = tuple(snapshots)
+            instrumentation["prefix_snapshots"] = prefix_snapshots
+            return action, instrumentation
+
+        support = self._racts[:rc, :m].copy()
+        prior = self._rp[:rc].copy()
+        visits = self._rn[:rc].copy()
+        value_sum = self._rw[:rc].copy()
+        selected_action = np.asarray(action, dtype=np.int64)
+        matches = np.all(support == selected_action[None, :], axis=1)
+        if int(matches.sum()) != 1:
+            raise RuntimeError(
+                "final Fast PUCT action is not unique in retained root support")
+        selected_index = int(np.flatnonzero(matches)[0])
+        selected_action = selected_action.copy()
+        for array in (support, prior, visits, value_sum, selected_action):
+            array.setflags(write=False)
+        frozen = {
+            "support_action_node": support,
+            "root_prior_probability": prior,
+            "visit_count": visits,
+            "value_sum": value_sum,
+            "selected_support_index": selected_index,
+            "selected_action_node": selected_action,
+            # The compiled loop includes one root-expansion pass before the
+            # n_sims backed-up traversals, so these two counts intentionally
+            # differ by one and must not overwrite each other.
+            "actual_simulations": self.n_sims + 1,
+            "search_seed": seed,
+            "root_temperature": self.root_temp,
+            "full_joint_space_log10": full_log10,
+            "planner_id": trace_planner_id,
+            "planner_config_sha256": trace_planner_config_sha256,
+            "retained_support_complete": True,
+            "root_prior_provenance": (
+                "actual_search_input_post_floor_retained_support"),
+            "visit_count_provenance": "raw_root_visits",
+            "value_sum_provenance": "raw_backup_sum",
+        }
+        return action, frozen
+
+    def depth_diagnostics(self):
+        """Search-tree depth in half-moves, averaged over the decisions so far.
+
+        Each simulation descends from the root to one new leaf (or a terminal
+        node). ``mean_leaf`` is that leaf's depth averaged over a decision's
+        simulations, ``max_leaf`` the deepest one, and ``pv`` the length of the
+        most-visited line from the root. Leaf values add ``rollout_cap`` more
+        half-moves of rollout beyond these depths.
+
+        Returns:
+            dict: ``calls`` and the per-decision means of ``mean_leaf``,
+            ``max_leaf`` and ``pv``, plus ``max_leaf_max`` over all decisions.
+        """
+        d = self._depth_diag
+        n = int(d["calls"])
+        if n == 0:
+            return {"calls": 0}
+        return {"calls": n, "mean_leaf": d["mean_sum"] / n, "max_leaf": d["max_sum"] / n,
+                "max_leaf_max": int(d["max_max"]), "pv": d["pv_sum"] / n}
 
     def joint_space_diagnostics(self):
         """Aggregate real-root branching diagnostics over completed calls."""

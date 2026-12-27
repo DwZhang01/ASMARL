@@ -50,7 +50,6 @@ from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, rep
 from compare_strategies import (
     all_pairs_bfs,
     make_greedy_strategy,
-    make_hungarian_strategy,
     make_random_strategy,
 )
 from extensions.puct_baseline.puct_multi import PUCTConfig
@@ -152,17 +151,16 @@ def _run_city(gi: int) -> str:
     env.rebind_graph(entry)
 
     dist_mat = next_step = None
-    if any(s in ("Greedy", "Hungarian") for s in todo):
+    if any(s == "Greedy" for s in todo):
         dist_mat, next_step = all_pairs_bfs(entry["adjacency"])
 
     t_city = time.time()
     for sname in todo:
         timing = None
         policy = None
-        if sname in ("Greedy", "Hungarian"):
+        if sname == "Greedy":
             assert dist_mat is not None and next_step is not None
-            mk = make_greedy_strategy if sname == "Greedy" else make_hungarian_strategy
-            fn = as_masked(mk(env, dist_mat, next_step))
+            fn = as_masked(make_greedy_strategy(env, dist_mat, next_step))
         elif sname == "Random":
             fn = as_masked(make_random_strategy(env))
         elif sname.startswith("SoftAnchor_t"):
@@ -378,7 +376,7 @@ def main():
                         "bounds to hop units (default: 1.0)")
     p.add_argument("--soft_spd_floor", type=float, default=0.05,
                    help="joint-prior floor (PUCT-H default: 0.05)")
-    p.add_argument("--heuristics", default="Greedy,Hungarian",
+    p.add_argument("--heuristics", default="Greedy",
                    help="comma-separated classical baselines ('' to skip)")
     p.add_argument("--eval_mode", default="mixed",
                    choices=["static", "rollout", "mixed"])

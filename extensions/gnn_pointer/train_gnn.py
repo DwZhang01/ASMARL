@@ -35,6 +35,7 @@ import torch.nn.functional as F
 from experiments.arch_compare_500 import common
 from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, report
 from extensions.gnn_pointer.model import GNNPointerModel
+from mat_score import SCORE_HEADS
 from extensions.gnn_pointer.gnn_obs import build_gnn_obs, build_gnn_obs_from_state
 
 
@@ -187,6 +188,9 @@ def parse_args():
                    help="GNN aggregation for the trunk-family ablation: sage "
                         "(headline GraphSAGE), gcn, gin, or gat.")
     # PPO (match train_osm)
+    p.add_argument("--score_head", default="mlp", choices=SCORE_HEADS,
+                   help="Candidate scoring head (mat_score.make_score_head); "
+                        "non-mlp needs --separate_critic.")
     p.add_argument("--total_timesteps", type=int, default=20_000_000)
     p.add_argument("--n_envs", type=int, default=64)
     p.add_argument("--rollout_length", type=int, default=256)
@@ -216,6 +220,9 @@ def parse_args():
     p.add_argument("--resume", action="store_true",
                    help="Resume from the newest ckpt_step*.pt in save_dir "
                         "(idempotent relaunch; env RNG restarts fresh).")
+    p.add_argument("--init_ckpt", default=None,
+                   help="warm start: load ckpt_final.pt weights of this run dir "
+                        "(fresh optimizer and counters)")
     return p.parse_args()
 
 
@@ -247,15 +254,19 @@ def main():
     if args.anchor_free and not args.agent_dist_features:
         raise SystemExit("--anchor_free requires --agent_dist_features "
                          "(the 4 agent-distance columns ARE the feature set).")
+    head_kw = {}
     if args.separate_critic:
         from extensions.gnn_pointer.model_sepcritic import GNNSepCriticModel as _GnnCls
+        head_kw = {"score_head": args.score_head}
+    elif args.score_head != "mlp":
+        raise SystemExit("--score_head other than mlp requires --separate_critic.")
     else:
         _GnnCls = GNNPointerModel
     model = _GnnCls(
         d_anchor=0 if args.anchor_free else env.d_anchor,
         d_model=args.d_model, n_layers=args.n_layers,
         agent_dist_features=args.agent_dist_features,
-        backbone=args.backbone,
+        backbone=args.backbone, **head_kw,
     ).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"=== GNN+Pointer ({args.backbone.upper()} x{args.n_layers}) on OSM === {n_params:,} params"
@@ -274,6 +285,7 @@ def main():
     snapshot = {
         "variant": "gnn_pointer", "anchor_free": args.anchor_free,
         "separate_critic": args.separate_critic, "backbone": args.backbone,
+        "score_head": args.score_head, "minibatch_size": args.minibatch_size,
         "dataset": "osm_traintest", "split": "train",
         "n_train_graphs": len(train_split), "global_max_actions": gmax,
         "n_pursuers": n_p, "n_evaders": n_e, "max_steps": args.max_steps,
@@ -327,6 +339,14 @@ def main():
                   f"{start_iter} (global_step {global_step})")
         else:
             print("[resume] no ckpt_step*.pt in save_dir; starting fresh")
+
+    # --- warm start (--init_ckpt): weights only, fresh optimizer and counters;
+    # skipped when a resume above found a checkpoint of this run ---
+    if args.init_ckpt and start_iter == 0 and global_step == 0:
+        blob = torch.load(os.path.join(args.init_ckpt, "ckpt_final.pt"), map_location=device,
+                          weights_only=False)
+        model.load_state_dict(blob["model_state_dict"])
+        print(f"[init] weights from {args.init_ckpt}")
 
     # --- PPO loop with round-robin graph swap (mirrors train_multigraph_loop).
     # Graph index is COMPUTED per iteration (not incremented) so a resumed run

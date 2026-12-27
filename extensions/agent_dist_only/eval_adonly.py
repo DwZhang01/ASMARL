@@ -35,7 +35,7 @@ from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, rep
 from experiments.real_networks.osm_traintest.eval_osm import pad_entries_to_k
 from compare_strategies import (
     all_pairs_bfs, evaluate_strategy, make_greedy_strategy,
-    make_hungarian_strategy, make_random_strategy,
+    make_random_strategy,
 )
 from extensions.agent_dist_only.env_wrap import make_anchor_free
 
@@ -99,7 +99,7 @@ def run_eval_adonly(model, cfg, full_pool, K, test_entries, device, *,
                          zero_nearby=cfg.get("zero_nearby", False))
     max_steps = cfg["max_steps"]
     per_graph = {s: [] for s in strategies}
-    need_dist = any(s in ("Hungarian", "Greedy") for s in strategies)
+    need_dist = any(s == "Greedy" for s in strategies)
     for gi, entry in enumerate(test_entries):
         env.rebind_graph(entry)
         if need_dist:
@@ -115,8 +115,6 @@ def run_eval_adonly(model, cfg, full_pool, K, test_entries, device, *,
                 else:
                     fn = make_model_strategy(env, model, deterministic=False)
                 needs_obs = True
-            elif sname == "Hungarian":
-                fn, needs_obs = make_hungarian_strategy(env, dist_mat, next_step_mat), False
             elif sname == "Greedy":
                 fn, needs_obs = make_greedy_strategy(env, dist_mat, next_step_mat), False
             elif sname == "Random":
@@ -150,7 +148,7 @@ def main():
     p.add_argument("--pool_cache", default=None,
                    help="pool cache base (base + _test_L50.pt); with --dataset_dir "
                         "this avoids the default cache and parallel-build races.")
-    p.add_argument("--strategies", default="Trained,Hungarian,Greedy,Random",
+    p.add_argument("--strategies", default="Trained,Greedy,Random",
                    help="comma-separated; 'Trained' alone skips slow baselines.")
     p.add_argument("--out", default=None)
     args = p.parse_args()

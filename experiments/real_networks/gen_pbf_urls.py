@@ -2,15 +2,17 @@
 cities_large.csv, verify each exists, and report sizes + coverage.
 
 Output: a download list you can fetch on a fast machine and scp to
-/data/zdw/osm_pbf/, from which build_from_pbf.py extracts all cities locally.
+ASMARL_PBF_DIR (default cache/osm_pbf), from which build_from_pbf.py extracts all cities locally.
 
 Run:  .venv_osm/bin/python gen_pbf_urls.py
 """
 from __future__ import annotations
 
+import os
 import urllib.request
 
 from build_dataset_large import load_cities
+from build_from_pbf import PBF_DIR
 
 BASE = "https://download.geofabrik.de"
 
@@ -128,12 +130,12 @@ def main():
         else:
             print(f"  !!  404/ERR        {path:38s}  {url}   [{info}]")
     print(f"\nTOTAL: {total/1073741824:.1f} GB across {len(lines)} files")
-    out = "/data/zdw/osm_pbf/country_urls.txt"
+    os.makedirs(PBF_DIR, exist_ok=True)
+    out = os.path.join(PBF_DIR, "country_urls.txt")
     with open(out, "w") as f:
         f.write("\n".join(lines) + "\n")
     print(f"download list written: {out}")
-    print("Fetch these on a fast machine, then: scp *.osm.pbf "
-          "<server>:/data/zdw/osm_pbf/")
+    print(f"Place the downloaded .osm.pbf files in {PBF_DIR}")
 
 
 if __name__ == "__main__":

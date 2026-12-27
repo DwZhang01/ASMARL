@@ -1,0 +1,3 @@
+name,region,split,cohort,n,m,avg_degree,max_degree,n_leaves,diameter,avg_clustering,cc_frac,planar,lat,lon,radius_m,fetch_date
+nagoya,asia,test,test,106998,184046,3.44,14,4707,143,0.0584,0.9985,False,35.1815,136.9066,13806,2026-07-10
+sao_paulo_centro,south_america,test,val,110780,167565,3.03,15,14172,235,0.0571,0.9939,False,-23.5505,-46.6333,19512,2026-07-10

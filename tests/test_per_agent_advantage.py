@@ -24,7 +24,7 @@ opt-in path itself:
           entropy, buffer.values.shape == (T, B, N_p).
 
 Run from the repo root:
-    PYTHONPATH=. python tests/test_per_agent_advantage.py
+    python -m tests.test_per_agent_advantage
 """
 
 import math

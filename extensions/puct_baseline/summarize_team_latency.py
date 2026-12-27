@@ -1,8 +1,10 @@
-"""Emit the team-size decision-latency table from the benchmark JSON.
+"""Summarize the legacy single-city team-size latency cross-check.
 
 Reads ``results/team_policy_latency.json`` (written by
-``benchmark_team_latency.py``) and prints a plain-text summary plus the LaTeX
-body used in the paper.  Run::
+``benchmark_team_latency.py``) and prints a plain-text summary plus optional
+LaTeX rows.  The canonical paper table uses the multi-city grid and
+``summarize_team_grid.py``; this precursor is retained only as an independent
+cross-check.  Run::
 
     python -m extensions.puct_baseline.summarize_team_latency --latex
 """

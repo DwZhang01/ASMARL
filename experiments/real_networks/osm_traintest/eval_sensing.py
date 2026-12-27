@@ -11,7 +11,7 @@ opponent stays fully informed (conservative). Metrics are ground truth; only
 the observation is restricted -- this measures robustness to observation
 staleness, not training under partial observability.
 
-Cells: {radius} x ({Trained, per ckpt seed} + {Hungarian+Greedy, once}), plus
+Cells: {radius} x ({Trained, per ckpt seed} + {Greedy, once}), plus
 Random once at k=inf as the floor. Matched starts across every cell (same
 per-graph seed). Resume-safe: each finished cell lands in the output JSON
 immediately (atomic rewrite) and is skipped on re-run.
@@ -217,7 +217,7 @@ def main():
     for k in radii:
         tag = k_tag(k)
         if k in baseline_radii:
-            base_strats = ["Hungarian", "Greedy"] + (["Random"] if k is None else [])
+            base_strats = ["Greedy"] + (["Random"] if k is None else [])
             run_cell(f"k{tag}|baselines", models[ckpt_dirs[0]][0],
                      cfg_base, k, base_strats)
         for cd in ckpt_dirs:

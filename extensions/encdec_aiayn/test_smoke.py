@@ -30,8 +30,9 @@ if _REPO_ROOT not in sys.path:
 from graph_pe_env import VecGraphPursuitEvasionEnv, create_random_graph  # noqa: E402
 from extensions.agent_dist_only.env_wrap import make_anchor_free  # noqa: E402
 from extensions.encdec_aiayn.model import (  # noqa: E402
-    AIAYNDecoder, FixedSlotActionHead, MATScoreAIAYN, PostNormDecoderLayer,
-    build_aiayn_from_config,
+    FixedSlotActionHead, MATScoreAIAYN, PostNormDecoderLayer,
+    PreNormDecoderLayer, PreNormEncoderLayer,
+    aiayn_norm_style_from_config, build_aiayn_from_config, model_from_config,
 )
 
 
@@ -86,6 +87,121 @@ def test_structure():
           "encoder output LN-normalized")
 
 
+def _assert_memory_fanout(m):
+    batch, n_candidates, n_context = 6, 5, 6
+    features = torch.randn(batch, n_candidates, 8)
+    ids = torch.full((batch, n_candidates), -1, dtype=torch.long)
+    memory = torch.randn(batch, n_context, 64)
+    seen_memory = []
+
+    def capture_memory(_module, args):
+        seen_memory.append(args[1])
+
+    hooks = [layer.register_forward_pre_hook(capture_memory)
+             for layer in m.decoder.layers]
+    try:
+        logits, probabilities = m.decoder(features, ids, memory)
+    finally:
+        for hook in hooks:
+            hook.remove()
+    assert logits.shape == probabilities.shape == (batch, n_candidates)
+    assert len(seen_memory) == 2
+    assert all(item is memory for item in seen_memory)
+
+    logits.sum().backward()
+    for index, layer in enumerate(m.decoder.layers):
+        grad = sum(parameter.grad.abs().sum().item()
+                   for parameter in layer.cross_attn.parameters()
+                   if parameter.grad is not None)
+        assert grad > 0, f"decoder layer {index} did not use encoder memory"
+
+
+def test_matched_equal_depth_and_memory_fanout():
+    """Both norm variants pass one encoder memory to every decoder layer."""
+    for norm_first in (False, True):
+        m = _model(n_encoder_layers=2, n_decoder_layers=2,
+                   norm_first=norm_first)
+        if norm_first:
+            assert all(isinstance(layer, PreNormEncoderLayer)
+                       for layer in m.encoder.layers)
+            assert all(isinstance(layer, PreNormDecoderLayer)
+                       for layer in m.decoder.layers)
+            assert isinstance(m.encoder.final_norm, torch.nn.LayerNorm)
+            assert isinstance(m.decoder.final_norm, torch.nn.LayerNorm)
+        _assert_memory_fanout(m)
+    print("[PASS] post/pre E2/D2: every decoder layer cross-attends to the "
+          "same encoder memory")
+
+
+def test_prenorm_matched_initialization():
+    """Norm placement leaves every shared parameter identically initialized."""
+    post = _model(n_encoder_layers=2, n_decoder_layers=2, norm_first=False)
+    pre = _model(n_encoder_layers=2, n_decoder_layers=2, norm_first=True)
+    post_state = post.state_dict()
+    pre_state = pre.state_dict()
+    shared = sorted(set(post_state) & set(pre_state))
+    assert shared
+    for name in shared:
+        assert torch.equal(post_state[name], pre_state[name]), name
+    assert set(pre_state) - set(post_state) == {
+        "encoder.final_norm.weight",
+        "encoder.final_norm.bias",
+        "decoder.final_norm.weight",
+        "decoder.final_norm.bias",
+    }
+    print("[PASS] pre/post shared parameters have matched initialization")
+
+
+def test_prenorm_explicit_residual_formula():
+    """Guard the exact LN -> sublayer -> residual ordering."""
+    encoder = PreNormEncoderLayer(32, 4, d_ff=64, dropout=0.0).eval()
+    decoder = PreNormDecoderLayer(32, 4, d_ff=64, dropout=0.0).eval()
+    x = torch.randn(3, 5, 32)
+    memory = torch.randn(3, 7, 32)
+    with torch.no_grad():
+        expected_encoder = x + encoder.self_attn(
+            encoder.ln1(x), encoder.ln1(x), encoder.ln1(x), None
+        )
+        expected_encoder = expected_encoder + encoder.ffn(
+            encoder.ln2(expected_encoder)
+        )
+        actual_encoder = encoder(x)
+
+        normalized = decoder.ln1(x)
+        expected_decoder = x + decoder.self_attn(
+            normalized, normalized, normalized, None
+        )
+        expected_decoder = expected_decoder + decoder.cross_attn(
+            decoder.ln2(expected_decoder), memory, memory, None
+        )
+        expected_decoder = expected_decoder + decoder.ffn(
+            decoder.ln3(expected_decoder)
+        )
+        actual_decoder = decoder(x, memory)
+    assert torch.allclose(actual_encoder, expected_encoder, atol=1e-7)
+    assert torch.allclose(actual_decoder, expected_decoder, atol=1e-7)
+    print("[PASS] pre-norm layers match the explicit residual formulas")
+
+
+def test_postnorm_legacy_state_signature():
+    """Keep the sealed Phase-3 post-norm shape/key contract unchanged."""
+    legacy = MATScoreAIAYN(
+        d_anchor=0, d_model=128, n_heads=4, d_ff=512,
+        n_encoder_layers=2, n_decoder_layers=1, max_agents=24,
+        disable_agent_id=True, agent_dist_features=True, norm_first=False,
+    )
+    state_keys = set(legacy.state_dict())
+    assert not any(".final_norm." in name for name in state_keys)
+    total = sum(parameter.numel() for parameter in legacy.parameters())
+    actor = sum(
+        parameter.numel()
+        for name, parameter in legacy.named_parameters()
+        if not name.startswith("encoder.value_head.")
+    )
+    assert (actor, total) == (663_553, 680_450)
+    print("[PASS] post-norm legacy state schema and parameter counts unchanged")
+
+
 def test_masking_and_guard():
     m = _model()
     B_dec, A = 6, 5
@@ -119,7 +235,8 @@ def test_fixed_slot_control():
 
     shared = _model()
     fixed = _model(fixed_action_slots=A)
-    shared.eval(); fixed.eval()
+    shared.eval()
+    fixed.eval()
     with torch.no_grad():
         _, ps = shared.decoder(nf, nids, enc, neighbor_mask=mask)
         _, ps_perm = shared.decoder(nf[:, perm], nids[:, perm], enc,
@@ -192,7 +309,8 @@ def test_config_round_trip():
            "agent_dist_features": True, "mlp_head": False}
     m2 = build_aiayn_from_config(cfg, env, torch.device("cpu"))
     m2.load_state_dict(m.state_dict())
-    m2.eval(); m.eval()
+    m2.eval()
+    m.eval()
     obs = env._build_obs()
     with torch.no_grad():
         v1, lg1, _ = m.forward(obs["agent_features"], obs["agent_ids"],
@@ -215,12 +333,53 @@ def test_config_round_trip():
     assert isinstance(mf2.decoder.action_head, FixedSlotActionHead)
     print("[PASS] fixed-slot config round trip")
 
+    mp = _model(n_encoder_layers=2, n_decoder_layers=2,
+                norm_first=True, max_agents=3 + 3 + 16)
+    cfgp = {**cfg, "norm_first": True}
+    mp2 = build_aiayn_from_config(cfgp, env, torch.device("cpu"))
+    mp2.load_state_dict(mp.state_dict(), strict=True)
+    assert mp2.norm_first
+    assert isinstance(mp2.decoder.layers[0], PreNormDecoderLayer)
+    print("[PASS] pre-norm config + strict state_dict round trip")
+
+    factory_cfg = {
+        **cfgp,
+        "variant": "encdec_aiayn",
+        "d_ff": 96,
+        "dropout": 0.125,
+    }
+    mp3 = model_from_config(factory_cfg, d_anchor=env.d_anchor,
+                            max_agents=3 + 3 + 16)
+    assert mp3.norm_first
+    assert mp3.encoder.layers[0].ffn[0].out_features == 96
+    assert mp3.encoder.layers[0].ffn[2].p == 0.125
+    assert mp3.decoder.layers[0].ffn[2].p == 0.125
+    print("[PASS] generic model factory preserves norm/d_ff/dropout")
+
+    assert aiayn_norm_style_from_config({}) == "post"
+    assert aiayn_norm_style_from_config(
+        {"norm_first": True, "norm_style": "pre"}
+    ) == "pre"
+    try:
+        aiayn_norm_style_from_config(
+            {"norm_first": True, "norm_style": "post"}
+        )
+    except ValueError as exc:
+        assert "conflicting AIAYN norm metadata" in str(exc)
+    else:
+        raise AssertionError("conflicting norm metadata did not fail closed")
+    print("[PASS] norm metadata resolves consistently and conflicts fail closed")
+
 
 def main():
     print("=" * 64)
-    print("AIAYN-style enc-dec (post-norm, interleaved decoder) -- smoke test")
+    print("AIAYN-style enc-dec (matched post/pre-norm) -- smoke test")
     print("=" * 64)
     test_structure()
+    test_matched_equal_depth_and_memory_fanout()
+    test_prenorm_matched_initialization()
+    test_prenorm_explicit_residual_formula()
+    test_postnorm_legacy_state_signature()
     test_masking_and_guard()
     test_fixed_slot_control()
     test_env_ppo_interface_and_grads()

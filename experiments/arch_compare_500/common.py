@@ -1,22 +1,15 @@
-"""Shared infrastructure for the n=500 architecture comparison.
+"""Shared env/model/pool infrastructure for training and evaluation scripts.
 
-Compares three actors on an identical task / encoder / PPO recipe, varying ONLY
-the action decoder:
+Historical note: this package originally hosted the retired n=500 architecture
+comparison (asmat vs autoregressive-MAT vs masked-MAPPO). That experiment and
+its baseline model classes were deleted in the 2026-08 legacy cleanup; the
+module path is kept only because ``build_env`` / ``build_model`` / the pool
+helpers here became the shared library of the OSM training and evaluation
+stack (train_osm, eval_osm, the headline extension trainers/evaluators,
+puct_baseline benchmarks, synthetic_transfer, ...).
 
-* ``asmat``       -- our action-scoring (pointer) decoder, parallel over pursuers.
-* ``mat``         -- the same pointer decoder, but autoregressive over pursuers
-                     (MAT-style sequential reveal). Isolates parallel-vs-sequential.
-* ``mappo_mask``  -- a fixed K-way MLP head over slot-ordered neighbor features
-                     (the FAIR masked-MAPPO control). Isolates pointer-vs-slot-MLP.
-
-Task: ER graphs, ``n=500``, average degree ~3.2 (a random spanning tree gives a
-base degree of ~2, so ``edge_prob`` only needs to add ~1.2 more), leaves KEPT.
-1000 graphs split into 800 train / 200 test by seed. Env runs ``obs_radius=1``
-(encoder sees 1-hop map tokens) with ``evader_avoid_pendant`` (the flee evader is
-confined to the 2-core, i.e. it never hides in a dead-end pendant).
-
-The graph pool is built once and cached to disk (its all-pairs distances are the
-expensive part) so all three training runs and the evaluation reuse it.
+The ER-pool constants below (``N_NODES`` etc.) belong to the retired task and
+remain only for ``make_pool`` callers; OSM scripts use ``build_osm_pool``.
 """
 from __future__ import annotations
 
@@ -34,10 +27,6 @@ for _p in (_PROJECT_ROOT,):
 
 from graph_pe_env import VecGraphPursuitEvasionEnv  # noqa: E402
 from mat_score import MATScore  # noqa: E402
-from selfplay.baselines.models import (  # noqa: E402
-    AutoregressiveMATScore,
-    MaskedMAPPOModel,
-)
 from train_multigraph import build_graph_pool  # noqa: E402
 
 # ---- Fixed task constants (single source of truth for train + eval) ----
@@ -50,7 +39,7 @@ N_TRAIN = 800               # pool[:800]
 N_TEST = 200                # pool[800:1000]
 LANDMARK_STRATEGY = "spread"
 
-VARIANTS = ("asmat", "mat", "mappo_mask")
+VARIANTS = ("asmat", "encdec_aiayn")
 
 
 # =============================================================================
@@ -237,16 +226,10 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
                 zero_local_occupancy: bool = False,
                 agent_dist_features: bool = False,
                 staleness_features: bool = False):
-    """Instantiate one of the three actors with a shared encoder configuration.
+    """Instantiate an actor with a shared encoder configuration.
 
     ``history_window > 0`` swaps the centralized encoder for the cross-timestep
-    temporal encoder. Wired for both pointer variants (``asmat`` parallel and
-    ``mat`` autoregressive); the slot-MLP ``mappo_mask`` still fails loud until
-    its encoder is swapped too.
-
-    Architectural-ablation switches (``disable_agent_id`` / ``mask_stay`` /
-    ``zero_local_occupancy``) are likewise wired for the parallel ``asmat``
-    variant only; they fail loud on the other variants until plumbed through.
+    temporal encoder (parallel ``asmat`` only).
     """
     if variant == "encdec_aiayn":
         from mat_score import MATScoreAIAYN
@@ -277,48 +260,12 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
             agent_dist_features=agent_dist_features,
             staleness_features=staleness_features,
         )
-    elif variant == "mat":
-        if staleness_features:
-            raise NotImplementedError(
-                "staleness_features not wired for the autoregressive 'mat' "
-                "variant yet; run it for asmat."
-            )
-        model = AutoregressiveMATScore(
-            d_anchor=env.d_anchor, d_model=d_model, n_heads=n_heads,
-            n_encoder_layers=n_encoder_layers,
-            n_decoder_self_attn_layers=n_decoder_sa_layers,
-            n_decoder_cross_attn_layers=n_decoder_ca_layers,
-            max_agents=max_agents,
-            history_window=history_window,
-            history_query_mode=history_query_mode,
-            disable_agent_id=disable_agent_id,
-            mask_stay=mask_stay,
-            zero_local_occupancy=zero_local_occupancy,
-            agent_dist_features=agent_dist_features,
-        )
-    elif variant == "mappo_mask":
-        if history_window > 0:
-            raise NotImplementedError("history_window>0 unsupported for mappo_mask")
-        if mask_stay or zero_local_occupancy:
-            raise NotImplementedError(
-                "mask_stay / zero_local_occupancy unsupported for mappo_mask "
-                "(slot MLP has no stay/cross-attention to ablate the same way); "
-                "disable_agent_id IS supported (encoder-side sinusoidal ID)."
-            )
-        if agent_dist_features:
-            raise NotImplementedError(
-                "agent_dist_features not wired for mappo_mask (its slot-MLP head "
-                "sizes K*d_anchor+... separately); run it for asmat / mat."
-            )
-        if staleness_features:
-            raise NotImplementedError(
-                "staleness_features not wired for mappo_mask; run it for asmat."
-            )
-        model = MaskedMAPPOModel(
-            d_anchor=env.d_anchor, K=env.max_actions, d_model=d_model,
-            n_heads=n_heads, n_encoder_layers=n_encoder_layers,
-            max_agents=max_agents, neighbor_aware=True,   # FAIR control
-            disable_agent_id=disable_agent_id,
+    elif variant in ("mat", "mappo_mask"):
+        raise ValueError(
+            f"variant {variant!r} was removed in the 2026-08 legacy cleanup "
+            "(the autoregressive-MAT / masked-MAPPO baseline classes lived in "
+            "the deleted selfplay/baselines package; recover from git history "
+            "if ever needed)"
         )
     else:
         raise ValueError(f"unknown variant {variant!r}; choose from {VARIANTS}")
@@ -327,6 +274,5 @@ def build_model(variant: str, env, *, d_model: int, n_heads: int,
 
 VARIANT_LABEL = {
     "asmat": "ASMAT (pointer, parallel)",
-    "mat": "MAT (pointer, autoregressive)",
-    "mappo_mask": "MAPPO-mask (fair slot-MLP)",
+    "encdec_aiayn": "AS-MAT (enc-dec, AIAYN)",
 }

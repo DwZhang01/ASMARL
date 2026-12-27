@@ -13,7 +13,7 @@ pass runs for exactly ``--horizon`` steps, and strategies are judged by
     respawn dist    mean hop-distance from a respawn node to the nearest
                     pursuer (spawn-difficulty covariate for reading TTC)
 
-All strategies (Trained / Hungarian / Greedy / Random) run through the SAME
+All strategies (Trained / Greedy / Random) run through the SAME
 env; the heuristics re-target from live env state each step, so they handle
 respawned evaders natively. Evader opponent: deterministic 2-core greedy
 flee (avoid_pendant from the checkpoint config), fully informed.
@@ -39,7 +39,6 @@ import torch
 from compare_strategies import (
     all_pairs_bfs,
     make_greedy_strategy,
-    make_hungarian_strategy,
     make_model_strategy,
     make_random_strategy,
 )
@@ -146,8 +145,6 @@ def make_strategy(sname, env, model, dist_mat, next_step_mat, *,
         if int(getattr(model, "history_window", 0)) > 0:
             return make_history_model_strategy(env, model, deterministic=False)
         return make_model_strategy(env, model, deterministic=False)
-    if sname == "Hungarian":
-        return make_hungarian_strategy(env, dist_mat, next_step_mat)
     if sname == "Greedy":
         return make_greedy_strategy(env, dist_mat, next_step_mat)
     if sname == "Random":
@@ -210,7 +207,7 @@ def main():
     p.add_argument("--horizon", type=int, default=500,
                    help="Lifelong pass length in steps (= training max_steps by default).")
     p.add_argument("--respawn_delay", type=int, default=0)
-    p.add_argument("--strategies", default="Trained,Hungarian,Greedy,Random")
+    p.add_argument("--strategies", default="Trained,Greedy,Random")
     p.add_argument("--max_cities", type=int, default=0,
                    help="Evaluate only the first N test cities (0 = all).")
     p.add_argument("--dataset_dir", default=None,
@@ -319,7 +316,7 @@ def main():
             continue
 
         env.rebind_graph(entry)
-        need_bfs = any(s in ("Hungarian", "Greedy") for s in todo)
+        need_bfs = any(s == "Greedy" for s in todo)
         dist_mat = next_step_mat = None
         if need_bfs:
             dist_mat, next_step_mat = all_pairs_bfs(entry["adjacency"])

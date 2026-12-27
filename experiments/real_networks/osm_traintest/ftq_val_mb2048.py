@@ -4,7 +4,7 @@
 Mirrors the mb256 validation protocol exactly: eval_gnn with --dataset
 heldout/large/huge (paper Small/Medium/Large), default output filenames inside
 each checkpoint dir (eval_osm_results.json / eval_osm_large_results.json /
-eval_osm_huge_results.json, merge-update on rerun). GPU3 only, sequential,
+eval_osm_huge_results.json, merge-update on rerun). Sequential on the selected GPU,
 resume-safe: a cell whose target file already has its keys is skipped.
 
 Feeds: tab:main-val (sepcrit, 3 scales +gen), tab:big-val (sepcrit huge
@@ -12,9 +12,9 @@ Feeds: tab:main-val (sepcrit, 3 scales +gen), tab:big-val (sepcrit huge
 AS-GNN row (gnn heldout +gen), tab:feature-grid-full (agentdist/gnn 3 scales +gen).
 """
 from __future__ import annotations
-import json, os, subprocess
+import json, os, subprocess, sys
 
-ROOT = "/home/zdw/codefiles/marl/gpe_mat"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 EVGNN = "extensions.gnn_pointer.eval_gnn"
 S5 = [0, 1, 3, 42, 99]
 GEN_KEYS = ("base_3v5", "gen_3v1", "gen_3v7", "gen_5v5")
@@ -47,7 +47,7 @@ def cells():
 
 def is_done(ck, ds, keys):
     try:
-        d = json.load(open(os.path.join(ck, FN[ds])))
+        d = json.load(open(os.path.join(ROOT, ck, FN[ds])))
         return all(k in d for k in keys)
     except Exception:
         return False
@@ -55,17 +55,17 @@ def is_done(ck, ds, keys):
 
 def main():
     C = cells()
-    print(f"[val-mb2048] {len(C)} cells on GPU3", flush=True)
-    env = dict(os.environ, CUDA_VISIBLE_DEVICES="3", PYTHONUNBUFFERED="1")
+    print(f"[val-mb2048] {len(C)} cells", flush=True)
+    env = dict(os.environ, PYTHONUNBUFFERED="1")
     for i, (tag, ck, ds, extra, keys) in enumerate(C):
         head = f"{i + 1}/{len(C)} {tag}"
         if is_done(ck, ds, keys):
             print(f"[skip] {head}", flush=True)
             continue
-        cmd = (f"python -m {EVGNN} --ckpt_dir {ck} --dataset {ds} "
-               f"--n_episodes 16 {extra}--strategies Trained")
+        cmd = [sys.executable, "-m", EVGNN, "--ckpt_dir", ck, "--dataset", ds,
+               "--n_episodes", "16", *extra.split(), "--strategies", "Trained"]
         print(f"[run ] {head}", flush=True)
-        r = subprocess.run(cmd, shell=True, env=env, cwd=ROOT)
+        r = subprocess.run(cmd, env=env, cwd=ROOT)
         if r.returncode != 0:
             print(f"[ERROR] {head} rc={r.returncode} -- stopping", flush=True)
             raise SystemExit(r.returncode)

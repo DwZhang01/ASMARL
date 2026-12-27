@@ -8,8 +8,8 @@ transfers, and grouped-joint planning included.
 
 Only the composition varies here, so the graph is held at the Large final-test
 median city while the team grows from the trained 3v5 shape to 50v50.  The 3v5
-column reproduces the Large column of main-paper Table 2 and therefore doubles
-as a protocol check.
+column cross-checks the Large column of the supplementary decision-latency
+table.
 
 Rows follow the learned deployments of the extreme-team table plus its
 untrained exact-distance reference:
@@ -19,10 +19,11 @@ untrained exact-distance reference:
 * AS-MAT (joint): trained-shape grouped decode, and native;
 * Factorized Soft-SPD: untrained reference, no grouping and no truncation.
 
-The default device is the CPU, matching the measurement behind main-paper
-Table 2.  Run alone on an otherwise idle machine::
+The default device is CUDA, matching the current paper protocol for learned
+policies; Factorized Soft-SPD remains a NumPy reference.  Run alone on an
+otherwise idle GPU::
 
-    CUDA_VISIBLE_DEVICES= python -m \
+    CUDA_VISIBLE_DEVICES=0 python -m \
       extensions.puct_baseline.benchmark_team_latency
 """
 from __future__ import annotations
@@ -110,9 +111,9 @@ def _time_strategy(env, fn, *, warmup: int, steps: int, seed: int) -> dict:
     Returns:
         Dict of latency statistics in milliseconds plus the decision count.
     """
-    obs = env.reset()
     env._rng.manual_seed(seed)
     torch.manual_seed(seed)
+    obs = env.reset()
     for _ in range(warmup):
         _sync()
         actions = fn(obs)
@@ -269,10 +270,12 @@ def _strategy_joint_native(pool, width, entry, device, gp, ge):
     return env, make_model_strategy(env, model, deterministic=False)
 
 
-def _strategy_factorized_soft_spd(pool, width, entry, device, gp, ge):
+def _strategy_factorized_soft_spd(
+    pool, width, entry, device, gp, ge, *, policy_seed: int = 0,
+):
     cfg = _load_cfg(ASMAT)
     env = _make_env(pool, width, entry, cfg, device, gp, ge)
-    pcfg = PUCTConfig(n_sims=0, max_joint=64, seed=0)
+    pcfg = PUCTConfig(n_sims=0, max_joint=64, seed=policy_seed)
     game = puct_pursuer_from_env(env, pcfg).game
     policy = FactorizedSoftSPDPursuer(
         game.padded_adj, game.valid_mask, game.D, game.T, game.r, pcfg,
@@ -317,13 +320,24 @@ def _benchmark_composition(
     """Time every requested row at one composition."""
     result = {}
     for key in rows:
-        env, fn = BUILDERS[key](pool, width, entry, device, gp, ge)
-        repeats = [
-            _time_strategy(env, fn, warmup=warmup, steps=steps, seed=seed)
-            for seed in seeds
-        ]
+        if key == "soft_spd":
+            # The wrapper has its own horizon counter and the policy has a
+            # NumPy RNG, so each independent trajectory needs fresh state.
+            repeats = []
+            for seed in seeds:
+                env, fn = _strategy_factorized_soft_spd(
+                    pool, width, entry, device, gp, ge, policy_seed=seed)
+                repeats.append(_time_strategy(
+                    env, fn, warmup=warmup, steps=steps, seed=seed))
+                del env, fn
+        else:
+            env, fn = BUILDERS[key](pool, width, entry, device, gp, ge)
+            repeats = [
+                _time_strategy(env, fn, warmup=warmup, steps=steps, seed=seed)
+                for seed in seeds
+            ]
+            del env, fn
         result[DISPLAY[key]] = _aggregate(repeats)
-        del env, fn
     return result
 
 
@@ -334,8 +348,8 @@ def main() -> None:
         "--rows", default=",".join(DISPLAY),
         help=f"comma-separated subset of {list(DISPLAY)}")
     parser.add_argument(
-        "--device", default="cpu", choices=("cpu", "cuda", "auto"),
-        help="cpu matches the measurement behind main-paper Table 2")
+        "--device", default="cuda", choices=("cpu", "cuda", "auto"),
+        help="learned-policy device; current paper measurements use CUDA")
     parser.add_argument(
         "--torch_threads", type=int, default=0,
         help="torch CPU thread cap; 0 leaves the default")
@@ -394,7 +408,8 @@ def main() -> None:
 
     output = {
         "protocol": {
-            "source_protocol": "main-paper Table 2 (tab:latency)",
+            "source_protocol": "supplement decision latency "
+            "(tab:decision-latency)",
             "unit": "ms per one joint team decision",
             "scale": "Large final-test median-node city",
             "city": entry_cpu["name"],

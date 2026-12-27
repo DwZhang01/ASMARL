@@ -2,7 +2,7 @@
 OSM test pools, under the exact Table 2 / Table 3 protocol of the core models.
 
 Wire-for-wire mirror of extensions/agent_dist_only/eval_adonly.py -- same
-held-out pools, matched starts, Hungarian/Greedy/Random baselines through the
+held-out pools, matched starts, Greedy/Random baselines through the
 same env, same anchor-free patch, same output JSON schema -- with the model
 reconstruction swapped to MATScoreAIAYN (config "variant": "encdec_aiayn").
 The evaluation loop itself is IMPORTED from eval_adonly (run_eval_adonly), so
@@ -28,7 +28,10 @@ from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, rep
 from experiments.real_networks.osm_traintest.eval_osm import pad_entries_to_k
 from extensions.agent_dist_only.env_wrap import make_anchor_free
 from extensions.agent_dist_only.eval_adonly import run_eval_adonly
-from extensions.encdec_aiayn.model import build_aiayn_from_config
+from extensions.encdec_aiayn.model import (
+    aiayn_norm_style_from_config,
+    build_aiayn_from_config,
+)
 
 
 def load_aiayn(ckpt_dir: str, env, device):
@@ -38,6 +41,7 @@ def load_aiayn(ckpt_dir: str, env, device):
     assert cfg.get("variant") == "encdec_aiayn", (
         f"{ckpt_dir} is a '{cfg.get('variant')}' checkpoint; this loader only "
         "handles encdec_aiayn (use eval_adonly / eval_osm for core variants).")
+    aiayn_norm_style_from_config(cfg)
     model = build_aiayn_from_config(cfg, env, device)
     if cfg.get("dueling_critic"):
         # Training-only counterfactual head (commit 58dae44): attach it so the
@@ -66,7 +70,7 @@ def main():
                    help="comma list like '10v10,20v20,50v50'; overrides the "
                         "base+--gen composition set (mirrors eval_jointall). "
                         "Keys in the output stay gen_{m}v{k}.")
-    p.add_argument("--strategies", default="Trained,Hungarian,Greedy,Random")
+    p.add_argument("--strategies", default="Trained,Greedy,Random")
     p.add_argument("--permute_action_slots", action="store_true",
                    help="Randomly reorder valid non-stay candidates before "
                         "the policy and map the chosen slot back. This is the "
@@ -123,12 +127,14 @@ def main():
         make_anchor_free(loader_env, zero_type=cfg0.get("zero_type", False),
                          zero_nearby=cfg0.get("zero_nearby", False))
     model, cfg = load_aiayn(args.ckpt_dir, loader_env, device)
-    tag = (f"AIAYN enc-dec (post-norm, interleaved x{cfg['n_decoder_layers']}, "
+    norm_style = aiayn_norm_style_from_config(cfg)
+    tag = (f"AIAYN enc-dec ({norm_style}-norm, interleaved x{cfg['n_decoder_layers']}, "
            f"{'fixed-slot' if cfg.get('fixed_action_slots') else ('MLP' if cfg.get('mlp_head') else 'shared Linear')} head)")
     print(f"[eval] loaded {tag} (feat_dim={loader_env.feat_dim}) from {args.ckpt_dir}")
 
-    results = {"variant": cfg["variant"], "features": "agent_dist_only",
-               "norm_style": cfg.get("norm_style", "post"),
+    results = {"variant": cfg["variant"], "features": cfg["features"],
+               "norm_style": norm_style,
+               "norm_first": (norm_style == "pre"),
                "n_decoder_layers": cfg.get("n_decoder_layers"),
                "mlp_head": cfg.get("mlp_head", False),
                "fixed_action_slots": cfg.get("fixed_action_slots"),

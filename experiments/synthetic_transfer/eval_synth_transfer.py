@@ -5,10 +5,9 @@ The model is trained only on real OSM road networks (n 150-795, mean degree ~3).
 Here we test, with NO further training, whether the scale-invariant agent-distance
 features carry it onto fundamentally different synthetic topologies at much larger
 size: Erdos-Renyi (random), Barabasi-Albert (scale-free hubs), Watts-Strogatz
-(small-world). All task settings are unchanged from Table 3 (T=500, flee evader on
-the 2-core, obs_radius=1); only the graph family changes. Mean degree is matched to
-~4 across families. Each family: fresh graphs (largest connected component), eval
-Trained vs Hungarian / Greedy / Random at 3v5, 3v7, 5v5, 3v1.
+(small-world). The checkpoint supplies the observation configuration; only the
+graph family changes. Mean degree is matched to ~4 across families. Each family:
+fresh graphs (largest connected component), evaluated at 3v5, 3v7, 5v5, and 3v1.
 
     CUDA_VISIBLE_DEVICES=4 python -m experiments.synthetic_transfer.eval_synth_transfer \
         --ckpt_dir checkpoints/osm_asmat_agentdist_s0 --n_graphs 15 --n_episodes 16
@@ -127,9 +126,22 @@ def main():
     p.add_argument("--n_graphs", type=int, default=15)
     p.add_argument("--n_episodes", type=int, default=16)
     p.add_argument("--mean_degree", type=int, default=4)
+    p.add_argument("--eval_seed", type=int, default=12345,
+                   help="Base seed for matched starts and stochastic policy "
+                        "actions. Each family/composition receives a fixed "
+                        "derived action seed.")
+    p.add_argument("--strategies", default="Trained,Hungarian,Greedy,Random",
+                   help="Comma-separated strategies to evaluate. Table 13 only "
+                        "requires Trained.")
     p.add_argument("--out", default=None)
     args = p.parse_args()
     device = torch.device(args.device)
+    strategies = [s for s in args.strategies.split(",") if s]
+    allowed = {"Trained", "Hungarian", "Greedy", "Random"}
+    unknown = set(strategies) - allowed
+    if not strategies or unknown:
+        p.error(f"--strategies must be a non-empty subset of {sorted(allowed)}; "
+                f"unknown={sorted(unknown)}")
 
     with open(os.path.join(args.ckpt_dir, "config.json")) as f:
         cfg0 = json.load(f)
@@ -159,12 +171,27 @@ def main():
         common.pool_n_map_slots = (
             lambda entries, na, r, _o=_orig: min(_o(entries, na, r), fixed_nmap))
 
-    results = {"ckpt_dir": args.ckpt_dir, "n_nodes": args.n_nodes,
-               "n_graphs": args.n_graphs, "mean_degree": args.mean_degree,
-               "agent_dist_features": cfg0.get("agent_dist_features", False)}
+    graph_seeds = list(range(1000, 1000 + args.n_graphs))
+    results = {
+        "ckpt_dir": args.ckpt_dir,
+        "n_nodes": args.n_nodes,
+        "n_graphs": args.n_graphs,
+        "n_episodes": args.n_episodes,
+        "mean_degree": args.mean_degree,
+        "eval_seed": args.eval_seed,
+        "graph_seeds": graph_seeds,
+        "strategies": strategies,
+        "stochastic_policy": "Trained" in strategies,
+        "action_seed_formula": "eval_seed + 100 * family_index + composition_index",
+        "checkpoint_seed": cfg0.get("seed"),
+        "disable_agent_id": bool(cfg0.get("disable_agent_id", False)),
+        "obs_radius": cfg0.get("obs_radius"),
+        "features": cfg0.get("features"),
+        "agent_dist_features": cfg0.get("agent_dist_features", False),
+    }
     cache_dir = os.path.join(_PKG, "cache")
 
-    for fam in FAMILIES:
+    for family_index, fam in enumerate(FAMILIES):
         cache = os.path.join(cache_dir, f"{fam}_n{args.n_nodes}_d{args.mean_degree}_"
                                         f"g{args.n_graphs}_L{L}.pt")
         pool = build_family_pool(fam, args.n_nodes, args.n_graphs, L,
@@ -181,15 +208,25 @@ def main():
                                 device=device)
         model, cfg = load_model_and_config(args.ckpt_dir, loader, device)
         cfg["evader_avoid_pendant"] = False   # run_eval rebuilds env from this cfg
-        for (np_, ne_) in COMPS:
+        for composition_index, (np_, ne_) in enumerate(COMPS):
+            # ``model.act(..., deterministic=False)`` samples from PyTorch's
+            # global generator. Reset it per cell so the same evaluation seed
+            # gives paired, repeatable action randomness across checkpoints.
+            action_seed = (args.eval_seed + 100 * family_index
+                           + composition_index)
+            torch.manual_seed(action_seed)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(action_seed)
             agg = run_eval(model, cfg, entries, K, entries, device,
                            n_pursuers=np_, n_evaders=ne_, n_episodes=args.n_episodes,
-                           strategies=["Trained", "Hungarian", "Greedy", "Random"])
+                           strategies=strategies, rng_base=args.eval_seed)
             _print_table(f"{FAMILY_LABEL[fam]} n={args.n_nodes} ({np_}v{ne_})",
                          agg, np_, ne_)
             results[f"{fam}_{np_}v{ne_}"] = agg
 
     out = args.out or os.path.join(args.ckpt_dir, "eval_synth_transfer_results.json")
+    out_dir = os.path.dirname(os.path.abspath(out))
+    os.makedirs(out_dir, exist_ok=True)
     with open(out, "w") as f:
         json.dump(results, f, indent=2)
     print(f"\n[eval] results -> {out}")

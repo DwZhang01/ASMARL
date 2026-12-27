@@ -8,7 +8,7 @@ Validates, on CPU (no GPU needed):
   5. A model built with the flag forwards and a few full PPO iterations run.
   6. rebind_graph re-derives the per-graph normalizer.
 
-Run:  PYTHONPATH=. python tests/test_agent_dist_features.py  (from the repo root)
+Run:  python -m tests.test_agent_dist_features
 """
 from __future__ import annotations
 
@@ -133,12 +133,6 @@ def main():
     print("\nALL SMOKE TESTS PASSED.")
 
 
-def test_agent_dist_features():
-    """Expose the smoke test to pytest as well as direct script execution."""
-    torch.manual_seed(0)
-    random.seed(0)
-    main()
-
-
 if __name__ == "__main__":
-    test_agent_dist_features()
+    torch.manual_seed(0); random.seed(0)
+    main()

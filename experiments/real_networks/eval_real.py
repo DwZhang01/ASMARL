@@ -40,7 +40,7 @@ for _p in (_ROOT, _EXP):
 from mat_score import MATScore  # noqa: E402
 from graph_pe_env import VecGraphPursuitEvasionEnv  # noqa: E402
 from compare_strategies import (  # noqa: E402
-    all_pairs_bfs, make_greedy_strategy, make_hungarian_strategy,
+    all_pairs_bfs, make_greedy_strategy,
     make_model_strategy, make_random_strategy,
 )
 from metrics_lib import run_eval_batch, summarize, mean_std  # noqa: E402
@@ -109,7 +109,6 @@ def eval_one(adj, model, cfg, n_p, n_e, args, device):
     dist_mat, next_step_mat = all_pairs_bfs(adj)
     fns = {
         "model": make_model_strategy(env, model, deterministic=False),
-        "hungarian": make_hungarian_strategy(env, dist_mat, next_step_mat),
         "greedy": make_greedy_strategy(env, dist_mat, next_step_mat),
         "random": make_random_strategy(env),
     }

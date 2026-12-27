@@ -2,7 +2,7 @@
 """mb2048 GNN eval: mirror the ftq GNN cells at minibatch=2048.
 
 Writes to results_mb2048/ (parallel filenames to results_fresh/) so mb2048-vs-mb256
-compares by same-name-different-dir and nothing is clobbered. GPU3 only, sequential,
+compares by same-name-different-dir and nothing is clobbered. Sequential on the selected GPU,
 resume-safe: a cell whose output JSON already carries its keys is skipped.
 
 Phase 1 (main results / feature-frame / component):
@@ -16,12 +16,12 @@ Phase 2 (remaining main-text-coupled GNN cells):
   citypair  sepcrit mb2048, 3 scales, 3v5 matched starts        -> citypair_gnn_*  (paired Wilcoxon claim)
 """
 from __future__ import annotations
-import json, os, subprocess
+import json, os, subprocess, sys
 
-ROOT = "/home/zdw/codefiles/marl/gpe_mat"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 OUT = f"{ROOT}/experiments/real_networks/osm_traintest/results_mb2048"
 FT = f"{ROOT}/experiments/real_networks/dataset_finaltest"
-PC = "/data/zdw/ft_cache"
+PC = os.environ.get("ASMARL_FT_CACHE", f"{FT}/.cache")
 EVGNN = "extensions.gnn_pointer.eval_gnn"
 S5 = [0, 1, 3, 42, 99]
 GEN_KEYS = ("base_3v5", "gen_3v1", "gen_3v7", "gen_5v5")
@@ -66,19 +66,19 @@ def cells():
 def main():
     os.makedirs(OUT, exist_ok=True)
     C = cells()
-    print(f"[mb2048-eval] {len(C)} cells on GPU3", flush=True)
-    env = dict(os.environ, CUDA_VISIBLE_DEVICES="3", PYTHONUNBUFFERED="1")
+    print(f"[mb2048-eval] {len(C)} cells", flush=True)
+    env = dict(os.environ, PYTHONUNBUFFERED="1")
     for i, (tag, ck, scale, extra, out, keys) in enumerate(C):
         outpath = f"{OUT}/{out}"
         tag = f"{i + 1}/{len(C)} {tag}"
         if is_done(outpath, keys):
             print(f"[skip] {tag} -> {out}", flush=True)
             continue
-        cmd = (f"python -m {EVGNN} --ckpt_dir {ck} --dataset_dir {FT}/{scale} "
-               f"--pool_cache {PC}/{scale}_pool --n_episodes 16 "
-               f"{extra}--strategies Trained --out {outpath}")
+        cmd = [sys.executable, "-m", EVGNN, "--ckpt_dir", ck, "--dataset_dir", f"{FT}/{scale}",
+               "--pool_cache", f"{PC}/{scale}_pool", "--n_episodes", "16",
+               *extra.split(), "--strategies", "Trained", "--out", outpath]
         print(f"[run ] {tag}", flush=True)
-        r = subprocess.run(cmd, shell=True, env=env)
+        r = subprocess.run(cmd, env=env, cwd=ROOT)
         if r.returncode != 0:
             print(f"[ERROR] {out} rc={r.returncode} -- stopping", flush=True)
             raise SystemExit(r.returncode)

@@ -23,7 +23,7 @@ import sys
 
 import torch
 
-REPO = "/home/zdw/codefiles/marl/gpe_mat"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 sys.path.insert(0, REPO)
 os.chdir(REPO)
 
@@ -33,12 +33,11 @@ os.chdir(REPO)
 from experiments.arch_compare_500 import common  # noqa: E402
 from experiments.real_networks.osm_traintest.diag_id_fold_huge_seeds import perf_cell  # noqa: E402
 from experiments.real_networks.osm_traintest import osm_pool  # noqa: E402
+from experiments.real_networks.osm_traintest.ftq import OUT as OUT_DIR, PC  # noqa: E402
 from experiments.real_networks.osm_large.eval_huge import pad_entries_to_k  # noqa: E402
 
 FRESH_DIR = os.path.join(REPO, "experiments/real_networks/dataset_finaltest/large")
-CACHE = "/data/zdw/ft_cache/large_pool_test_L50.pt"
-OUT_DIR = ("/tmp/claude-1007/-home-zdw-codefiles-marl-gpe-mat/"
-           "75622615-8a75-4f06-867d-219595437491/scratchpad/finaltest")
+CACHE = f"{PC}/large_pool_test_L50.pt"
 
 osm_pool.DATASET_DIR = FRESH_DIR
 osm_pool.MANIFEST = os.path.join(FRESH_DIR, "manifest.csv")
@@ -73,6 +72,7 @@ def main():
     for s in seeds:
         ckpt = f"checkpoints/osm_adonly_ar_sa3_s{s}"
         out = args.out or os.path.join(OUT_DIR, f"t7_encdecfold_s{s}.json")
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         res = {}
         if os.path.exists(out):
             with open(out) as f:

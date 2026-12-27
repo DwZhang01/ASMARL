@@ -31,12 +31,12 @@ from experiments.arch_compare_500.eval_arch import (  # noqa: E402
     build_eval_env, load_model_and_config, run_eval, _print_table)
 from experiments.real_networks.osm_traintest import osm_pool  # noqa: E402
 
-# dataset_huge lives in the MAIN repo (untracked); read it by absolute path.
-HUGE_DIR = "/home/zdw/codefiles/marl/gpe_mat/experiments/real_networks/dataset_huge"
+# The legacy "huge" split is the Large validation pool.
+HUGE_DIR = os.path.join(_REAL_DIR, "dataset_huge")
 osm_pool.DATASET_DIR = HUGE_DIR
 osm_pool.MANIFEST = os.path.join(HUGE_DIR, "manifest.csv")
 osm_pool.GRAPHS_DIR = os.path.join(HUGE_DIR, "graphs")
-CACHE_DIR = "/data/zdw/cache_huge"          # big all-pairs cache off the SSD
+CACHE_DIR = os.path.join(_REAL_DIR, "osm_huge", "cache")
 
 
 def pad_entries_to_k(entries, K):

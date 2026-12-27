@@ -1,22 +1,17 @@
-"""Evaluate trained architectures on the 200 held-out test graphs.
+"""Shared evaluation harness: model loading, eval-env construction, rollout.
 
-Runs the trained policy plus Hungarian / Greedy(SPD) / Random through the SAME
-env (one source of truth for evader behavior) on every test graph, with matched
-initial positions across strategies per graph. Reports capture rate, full-clear
-rate, mean capture length (steps) and mean reward, aggregated across graphs.
+Historical note: this module was the evaluator of the retired n=500
+architecture comparison; that experiment (and its CLI here) was deleted in the
+2026-08 legacy cleanup. ``load_model_and_config`` / ``build_eval_env`` /
+``run_eval`` / ``_aggregate`` / ``_print_table`` stay because the OSM
+evaluation stack (eval_osm, eval_sensing, synthetic_transfer, the headline
+extension evaluators, puct_baseline benchmarks) imports them from here.
 
-Also supports agent-count generalization: load a 3v5 checkpoint and evaluate it
-unchanged on 3v7 / 5v5 (``--gen``) as a feasibility proof -- the anchor features
-and per-pursuer decode make the model agnostic to the team composition.
-
-Usage::
-
-    CUDA_VISIBLE_DEVICES=2 python -m experiments.arch_compare_500.eval_arch \\
-        --ckpt_dir checkpoints/arch500_asmat_s0 --n_episodes 16 --gen
+Strategies: the learned policy plus the Hungarian, Greedy and Random references, on
+every test graph with matched initial positions across strategies per graph.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import os
 
@@ -89,6 +84,12 @@ def build_eval_env(full_pool, gmax, cfg, *, n_pursuers, n_evaders, n_envs,
         staleness_features=cfg.get("staleness_features", False),
         fixed_n_map_slots=n_map, seed=0,
     )
+    if cfg.get("normalize_distances", True) is False:
+        # Raw-hop checkpoints: keep the agent-distance columns in hops, as in
+        # training. The landmark columns of the pool entries stay normalized;
+        # anchor-free models zero them.
+        env.normalize_distances = False
+        env._recompute_agent_dist_norm()
     return env
 
 
@@ -163,14 +164,19 @@ def run_eval(model, cfg, full_pool, gmax, test_entries, device, *,
                          evader_strategy=evader_strategy)
     max_steps = cfg["max_steps"]
     per_graph: dict[str, list[dict]] = {s: [] for s in strategies}
+    shortest_path_strategies = {"Greedy": make_greedy_strategy, "Hungarian": make_hungarian_strategy}
+    needs_shortest_paths = any(name in shortest_path_strategies for name in strategies)
 
     for gi, entry in enumerate(test_entries):
         env.rebind_graph(entry)
-        # Heuristics (Hungarian/Greedy) need raw-hop distance + next-hop matrices
-        # for THIS graph. Cheap relative to the rollout, so always build them.
-        dist_mat, next_step_mat = all_pairs_bfs(entry["adjacency"])
-        dist_mat = dist_mat.to(device)
-        next_step_mat = next_step_mat.to(device)
+        # Only the shortest-path heuristics need raw-hop distance + next-hop
+        # matrices. Learned-only evaluations (for example supplementary
+        # Table 13) should not pay this large O(n^2) preprocessing cost.
+        dist_mat = next_step_mat = None
+        if needs_shortest_paths:
+            dist_mat, next_step_mat = all_pairs_bfs(entry["adjacency"])
+            dist_mat = dist_mat.to(device)
+            next_step_mat = next_step_mat.to(device)
 
         for sname in strategies:
             if sname == "Trained":
@@ -179,10 +185,10 @@ def run_eval(model, cfg, full_pool, gmax, test_entries, device, *,
                 else:
                     fn = make_model_strategy(env, model, deterministic=False)
                 needs_obs = True
-            elif sname == "Hungarian":
-                fn, needs_obs = make_hungarian_strategy(env, dist_mat, next_step_mat), False
-            elif sname == "Greedy":
-                fn, needs_obs = make_greedy_strategy(env, dist_mat, next_step_mat), False
+            elif sname in shortest_path_strategies:
+                assert dist_mat is not None and next_step_mat is not None
+                fn = shortest_path_strategies[sname](env, dist_mat, next_step_mat)
+                needs_obs = False
             elif sname == "Random":
                 fn, needs_obs = make_random_strategy(env), False
             else:
@@ -208,59 +214,5 @@ def _print_table(title, agg, n_p, n_e):
               f"{m['mean_length']:>9.1f} {m['mean_reward']:>9.2f}")
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--ckpt_dir", required=True)
-    p.add_argument("--device", default="cuda")
-    p.add_argument("--n_episodes", type=int, default=16,
-                   help="Episodes (n_envs) per test graph.")
-    p.add_argument("--gen", action="store_true",
-                   help="Also run agent-count generalization (3v7, 5v5) on the model.")
-    p.add_argument("--pool_cache", default=None)
-    p.add_argument("--out", default=None, help="Results JSON (default: ckpt_dir/eval_results.json)")
-    args = p.parse_args()
-    device = torch.device(args.device)
-
-    pool, gmax = common.make_pool(cache_path=args.pool_cache)
-    test_entries = common.entries_to(pool[common.N_TRAIN:common.N_TOTAL], device)
-    print(f"[eval] {len(test_entries)} test graphs "
-          f"(seeds {common.GRAPH_SEED_START+common.N_TRAIN}.."
-          f"{common.GRAPH_SEED_START+common.N_TOTAL-1})")
-
-    # Probe config for n_pursuers/n_evaders to build the loader env.
-    with open(os.path.join(args.ckpt_dir, "config.json")) as f:
-        cfg0 = json.load(f)
-    n_p, n_e = cfg0["n_pursuers"], cfg0["n_evaders"]
-
-    loader_env = build_eval_env(pool, gmax, cfg0, n_pursuers=n_p, n_evaders=n_e,
-                                n_envs=args.n_episodes, test_entries=test_entries,
-                                device=device)
-    model, cfg = load_model_and_config(args.ckpt_dir, loader_env, device)
-    print(f"[eval] loaded {common.VARIANT_LABEL[cfg['variant']]} from {args.ckpt_dir}")
-
-    results = {"variant": cfg["variant"], "ckpt_dir": args.ckpt_dir}
-
-    # --- Base eval: trained vs all baselines on the trained composition ---
-    base = run_eval(model, cfg, pool, gmax, test_entries, device,
-                    n_pursuers=n_p, n_evaders=n_e, n_episodes=args.n_episodes,
-                    strategies=["Trained", "Hungarian", "Greedy", "Random"])
-    _print_table(f"{cfg['variant']} test-set", base, n_p, n_e)
-    results[f"base_{n_p}v{n_e}"] = base
-
-    # --- Agent-count generalization (Trained + Hungarian reference) ---
-    if args.gen:
-        for gp, ge in [(3, 7), (5, 5)]:
-            agg = run_eval(model, cfg, pool, gmax, test_entries, device,
-                           n_pursuers=gp, n_evaders=ge, n_episodes=args.n_episodes,
-                           strategies=["Trained", "Hungarian"])
-            _print_table(f"{cfg['variant']} agent-count generalization", agg, gp, ge)
-            results[f"gen_{gp}v{ge}"] = agg
-
-    out = args.out or os.path.join(args.ckpt_dir, "eval_results.json")
-    with open(out, "w") as f:
-        json.dump(results, f, indent=2)
-    print(f"\n[eval] results -> {out}")
-
-
-if __name__ == "__main__":
-    main()
+# The retired arch-comparison CLI (main) was deleted with the experiment; this
+# module is import-only now.

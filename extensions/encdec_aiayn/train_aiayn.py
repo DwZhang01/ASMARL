@@ -1,4 +1,4 @@
-"""Train the AIAYN-style enc-dec (post-norm, interleaved decoder) on the OSM
+"""Train the matched post/pre-norm AIAYN-style interleaved enc-dec on the OSM
 Small pool, under the standard Table 2 protocol (3v5 Flee, T=500, relative
 features, 50M steps) so the result is directly comparable to the core enc-dec
 headline row (osm_adonly_*).
@@ -70,7 +70,9 @@ def parse_args():
     p.add_argument("--n_encoder_layers", type=int, default=2)
     p.add_argument("--n_decoder_layers", type=int, default=1,
                    help="AIAYN decoder layers; each = self-attn + cross-attn "
-                        "+ one FFN (post-norm).")
+                        "+ one FFN (post-norm by default).")
+    p.add_argument("--norm_first", action="store_true",
+                   help="use pre-norm in both encoder and interleaved decoder")
     p.add_argument("--mlp_head", action="store_true",
                    help="Use the core two-layer scoring MLP instead of the "
                         "AIAYN single Linear before the masked softmax.")
@@ -161,6 +163,7 @@ def main():
         d_anchor=env.d_anchor, d_model=args.d_model, n_heads=args.n_heads,
         n_encoder_layers=args.n_encoder_layers,
         n_decoder_layers=args.n_decoder_layers,
+        norm_first=args.norm_first,
         max_agents=n_agents + 16,
         disable_agent_id=args.no_agent_id,
         zero_local_occupancy=args.zero_local_occ,
@@ -169,7 +172,8 @@ def main():
         fixed_action_slots=(gmax if args.fixed_slot_head else None),
     ).to(device)
     n_params = sum(p.numel() for p in model.parameters())
-    print(f"=== AIAYN enc-dec (post-norm, interleaved x{args.n_decoder_layers}, "
+    norm_name = "pre-norm" if args.norm_first else "post-norm"
+    print(f"=== AIAYN enc-dec ({norm_name}, interleaved x{args.n_decoder_layers}, "
           f"{args.features}) on OSM === {n_params:,} params "
           f"(input_proj = Linear({env.feat_dim}), "
           f"head = {'fixed-slot Linear' if args.fixed_slot_head else ('scoring MLP' if args.mlp_head else 'shared Linear')})")
@@ -194,7 +198,7 @@ def main():
 
     os.makedirs(args.save_dir, exist_ok=True)
     snapshot = {
-        "variant": "encdec_aiayn", "norm_style": "post",
+        "variant": "encdec_aiayn", "norm_style": norm_name.removesuffix("-norm"),
         "decoder_layout": "interleaved",
         "features": "agent_dist_only" if relative else "anchor",
         "anchor_free": relative,
@@ -212,6 +216,7 @@ def main():
         "d_model": args.d_model, "n_heads": args.n_heads,
         "n_encoder_layers": args.n_encoder_layers,
         "n_decoder_layers": args.n_decoder_layers,
+        "norm_first": args.norm_first,
         "mlp_head": args.mlp_head,
         "fixed_action_slots": int(gmax) if args.fixed_slot_head else None,
         "history_window": 0, "disable_agent_id": args.no_agent_id, "mask_stay": False,

@@ -20,7 +20,7 @@ introduced; the paper's test set is the fresh finaltest roster):
 
 Pipeline per city (consolidate ONCE, crop all tiers from it):
   1. osmium bbox extract from the cached drive-filtered continent pbf
-     (/data/zdw/osm_pbf/drive/) at a per-city radius r_ext sized so the
+     (ASMARL_PBF_DIR/drive/) at a per-city radius r_ext sized so the
      consolidated graph clears the largest requested band.
   2. graph_from_xml -> project -> consolidate_intersections(15 m)  [expensive,
      done once per city, shared by all tiers].
@@ -64,7 +64,7 @@ import networkx as nx  # noqa: E402
 import osmnx as ox  # noqa: E402
 import pyproj  # noqa: E402
 
-from build_from_pbf import (OSMIUM, DRIVE_DIR, city_bbox, continent_for,  # noqa: E402
+from build_from_pbf import (OSMIUM, DRIVE_DIR, PBF_DIR, city_bbox, continent_for,  # noqa: E402
                             _largest_cc_undirected)
 from build_dataset_large import MIN_CC_FRAC  # noqa: E402
 
@@ -91,7 +91,7 @@ HUGE_MANIFEST = os.path.join(_REAL, "dataset_huge", "manifest.csv")
 CITIES_CSV = os.path.join(_REAL, "cities_large.csv")
 FINALTEST_DIR = os.path.join(_REAL, "dataset_finaltest")
 DST = os.path.join(_REAL, "dataset_mega")
-CITY_OSM_DIR = "/data/zdw/osm_pbf/cities_mega"   # big .osm cuts live on the HDD
+CITY_OSM_DIR = os.path.join(PBF_DIR, "cities_mega")
 
 # Supplement megacities: dense, well-mapped, and absent (base-city level) from
 # EVERY existing roster -- cities_large.csv (110), the 308-graph small set, and

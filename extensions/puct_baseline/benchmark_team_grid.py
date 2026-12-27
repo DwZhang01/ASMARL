@@ -1,7 +1,7 @@
 """Inference-cost benchmark across team sizes, cities, and batch regimes.
 
-Extends the batch-one protocol of ``benchmark_policy_latency.py`` (main-paper
-Table 2) along the axis that table leaves untested, namely team size.  The
+Extends the batch-one protocol of ``benchmark_policy_latency.py`` along the
+axis that benchmark leaves untested, namely team size.  The
 graph family is held fixed at the Large final-test tier while the composition
 grows from the trained 3v5 shape to 50v50, so any change in cost comes from the
 team alone.
@@ -55,6 +55,7 @@ from extensions.puct_baseline.benchmark_policy_latency import (
     ASGNN,
     ASMAT,
     ASMAT_JOINT,
+    CHECKPOINTS,
     FT,
     ROOT,
     _cpu_name,
@@ -77,6 +78,7 @@ from graph_pe_env import (
 DISPLAY = {
     "gnn": "AS-GNN",
     "encdec": "AS-MAT (enc-dec)",
+    "encdec_grouped": "AS-MAT (enc-dec), grouped",
     "joint_grouped": "AS-MAT (joint), grouped",
     "joint_native": "AS-MAT (joint), native",
     "soft_spd": "Factorized Soft-SPD",
@@ -87,6 +89,7 @@ DISPLAY = {
 ROW_CFG = {
     "gnn": ASGNN,
     "encdec": ASMAT,
+    "encdec_grouped": ASMAT,
     "joint_grouped": ASMAT_JOINT,
     "joint_native": ASMAT_JOINT,
     "soft_spd": ASMAT,
@@ -185,12 +188,10 @@ def _load_city_pool(
     return cities, pool, width
 
 
-_GNN_CFG = _load_cfg(ASGNN)
-_ENCDEC_CFG = _load_cfg(ASMAT)
-_JOINT_CFG = _load_cfg(ASMAT_JOINT)
-_CFG_OF = {"gnn": _GNN_CFG, "encdec": _ENCDEC_CFG,
-           "joint_grouped": _JOINT_CFG, "joint_native": _JOINT_CFG,
-           "soft_spd": _ENCDEC_CFG}
+_CONFIGS = {path: _load_cfg(path) for path in set(ROW_CFG.values())}
+_CFG_OF = {key: _CONFIGS[path] for key, path in ROW_CFG.items()}
+_GNN_CFG = _CFG_OF["gnn"]
+_JOINT_CFG = _CFG_OF["joint_native"]
 
 
 def _make_env(cities, width, entry, cfg, device, gp, ge, n_envs):
@@ -226,6 +227,11 @@ class ModelCache:
             model, _ = load_gnn(ASGNN, env, self.device)
         elif key == "encdec":
             model, _ = load_aiayn(ASMAT, env, self.device)
+        elif key in ("encdec_grouped", "joint_grouped"):
+            cfg = _CFG_OF[key]
+            native = "encdec" if key == "encdec_grouped" else "joint_native"
+            model = GroupDecodeModel(self.get(native, env),
+                                     k0=int(cfg["n_pursuers"]), m0=int(cfg["n_evaders"]))
         else:
             # The no-identity recipe never reads the stored ID table, so the
             # actor loads at its trained size and runs at any team size.
@@ -233,10 +239,6 @@ class ModelCache:
                           + 16)
             model, _ = load_jointall(
                 ASMAT_JOINT, env, self.device, max_agents=trained)
-            if key == "joint_grouped":
-                model = GroupDecodeModel(
-                    model, k0=int(_JOINT_CFG["n_pursuers"]),
-                    m0=int(_JOINT_CFG["n_evaders"]))
         self._cache[key] = model
         return model
 
@@ -263,16 +265,21 @@ class PolicyCache:
         return self._soft_spd
 
 
-def _make_strategy(key: str, env, policies: PolicyCache):
+def _make_strategy(
+    key: str, env, policies: PolicyCache, *, policy_seed: int | None = None,
+):
     """Return the decision closure of one benchmark row on one environment."""
     if key == "gnn":
         return make_gnn_strategy(
             env, policies.models.get(key, env),
             strip_anchor=_GNN_CFG.get("anchor_free", False))
-    if key in ("encdec", "joint_grouped", "joint_native"):
+    if key in ("encdec", "encdec_grouped", "joint_grouped", "joint_native"):
         return make_model_strategy(
             env, policies.models.get(key, env), deterministic=False)
-    fn, _timing = make_puct_strategy(env, policies.soft_spd(env))
+    policy = policies.soft_spd(env)
+    if policy_seed is not None:
+        policy.rng = np.random.default_rng(policy_seed)
+    fn, _timing = make_puct_strategy(env, policy)
     return fn
 
 
@@ -289,9 +296,9 @@ def _time(env, fn, *, warmup: int, steps: int, seed: int) -> dict:
     Returns:
         Latency statistics in milliseconds per joint decision.
     """
-    obs = env.reset()
     env._rng.manual_seed(seed)
     torch.manual_seed(seed)
+    obs = env.reset()
     for _ in range(warmup):
         _sync()
         actions = fn(obs)
@@ -318,6 +325,12 @@ def _peak_decision_memory_mb(env, fn, device) -> float | None:
     """Peak GPU memory allocated by a single decision, in MiB."""
     if device.type != "cuda":
         return None
+    # Reproducibility TODO: this reset deliberately retains the environment and
+    # Torch RNG streams left by the preceding timing repeats, matching the
+    # protocol that produced the current team-latency JSONs.  Peak allocation is
+    # shape-driven, so this does not invalidate the reported memory comparison.
+    # If the protocol is revised, explicitly seed both env._rng and Torch before
+    # reset(), record a memory_seed in the JSON, and spot-check the paper table.
     obs = env.reset()
     for _ in range(3):
         obs, _r, _d, _i = env.step(fn(obs))
@@ -351,9 +364,29 @@ def _aggregate_city_means(per_city: dict) -> dict:
 def _run_cell(key, env, policies, seeds, warmup, steps, measure_memory,
               n_envs, device) -> dict:
     """Time one row on one already-bound environment."""
-    fn = _make_strategy(key, env, policies)
-    repeats = [_time(env, fn, warmup=warmup, steps=steps, seed=s)
-               for s in seeds]
+    if key == "soft_spd":
+        # make_puct_strategy carries a horizon counter and Soft-SPD carries a
+        # NumPy RNG.  Rebuild/reseed both for every trajectory just as reset()
+        # restarts the environment; otherwise later repeats can hit T=500 and
+        # time the terminal stay action instead of the policy.
+        repeats = [
+            _time(
+                env,
+                _make_strategy(key, env, policies, policy_seed=s),
+                warmup=warmup,
+                steps=steps,
+                seed=s,
+            )
+            for s in seeds
+        ]
+        memory_fn = _make_strategy(key, env, policies, policy_seed=0)
+    else:
+        fn = _make_strategy(key, env, policies)
+        repeats = [
+            _time(env, fn, warmup=warmup, steps=steps, seed=s)
+            for s in seeds
+        ]
+        memory_fn = fn
     means = np.asarray([r["mean_ms"] for r in repeats])
     cell = {
         "mean_ms": float(means.mean()),
@@ -366,20 +399,22 @@ def _run_cell(key, env, policies, seeds, warmup, steps, measure_memory,
         "n_decisions_per_repeat": int(steps),
     }
     if measure_memory:
-        cell["peak_decision_mb"] = _peak_decision_memory_mb(env, fn, device)
+        cell["peak_decision_mb"] = _peak_decision_memory_mb(
+            env, memory_fn, device)
     return cell
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--comps", default="3v5,10v10,20v20,50v50")
-    parser.add_argument("--rows", default=",".join(DISPLAY),
+    # Keep the published grid as the default. The grouped enc-dec control is opt-in.
+    parser.add_argument("--rows", default=",".join(k for k in DISPLAY if k != "encdec_grouped"),
                         help=f"comma-separated subset of {list(DISPLAY)}")
     parser.add_argument("--n_cities", type=int, default=5)
     parser.add_argument("--batch_sizes", default="1,16")
     parser.add_argument("--seeds", default="0,1,2",
                         help="trajectory seeds for the batch-one regime")
-    parser.add_argument("--batched_seeds", default="0",
+    parser.add_argument("--batched_seeds", default="0,1,2",
                         help="trajectory seeds for batch sizes above one")
     parser.add_argument("--warmup", type=int, default=20)
     parser.add_argument("--steps", type=int, default=300)
@@ -388,7 +423,7 @@ def main() -> None:
                         choices=("cpu", "cuda", "auto"))
     parser.add_argument("--out", default=os.path.join(
         ROOT, "extensions", "puct_baseline", "results",
-        "team_latency_grid.json"))
+        "team_latency_grid_gpu.json"))
     args = parser.parse_args()
 
     comps = _parse_compositions(args.comps)
@@ -470,7 +505,9 @@ def main() -> None:
 
     output = {
         "protocol": {
-            "source_protocol": "main-paper Table 2 (tab:latency)",
+            "checkpoints": CHECKPOINTS,
+            "source_protocol": "supplement decision latency "
+            "(tab:decision-latency)",
             "unit": "ms per joint team decision",
             "scale": "Large final-test tier",
             "cities": [{"name": c["name"], "n_nodes": int(c["n_nodes"])}
@@ -479,7 +516,12 @@ def main() -> None:
             "batch_sizes": batch_sizes,
             "environment_transition_included": False,
             "method_specific_observation_packing_included": True,
-            "joint_deployments": ["trained-shape grouped decode", "native"],
+            "joint_deployments": [mode for key, mode in (
+                ("joint_grouped", "trained-shape grouped decode"), ("joint_native", "native"))
+                if key in rows],
+            "encdec_deployments": [mode for key, mode in (
+                ("encdec_grouped", "trained-shape grouped decode"), ("encdec", "native"))
+                if key in rows],
             "trajectory_seeds": {"batch1": seeds, "batched": batched_seeds},
             "warmup": args.warmup,
             "steps": {"batch1": args.steps, "batched": args.batched_steps},

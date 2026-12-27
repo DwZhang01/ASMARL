@@ -47,7 +47,7 @@ from graph_pe_env import connect_leaves  # noqa: E402
 from mat_score import model_from_config  # noqa: E402
 from compare_strategies import (  # noqa: E402
     find_checkpoint, all_pairs_bfs,
-    make_greedy_strategy, make_hungarian_strategy, make_model_strategy,
+    make_greedy_strategy, make_model_strategy,
 )
 from compare_exit import build_env, exit_aware, make_exit_guard_strategy  # noqa: E402
 
@@ -184,7 +184,7 @@ def main():
     p.add_argument("--n_exits", type=int, default=None,
                    help="Override exit count (default: training config).")
     p.add_argument("--strategy", default="trained",
-                   choices=["trained", "greedy", "hungarian", "exit_guard"])
+                   choices=["trained", "greedy", "exit_guard"])
     p.add_argument("--seeds", type=int, nargs="+", default=[3])
     p.add_argument("--max_steps", type=int, default=None)
     p.add_argument("--fps", type=int, default=20)
@@ -237,9 +237,6 @@ def main():
         if args.strategy == "greedy":
             strategy_fn = exit_aware(
                 env, make_greedy_strategy(env, dist_mat, next_step_mat))
-        elif args.strategy == "hungarian":
-            strategy_fn = exit_aware(
-                env, make_hungarian_strategy(env, dist_mat, next_step_mat))
         else:
             strategy_fn = make_exit_guard_strategy(env, dist_mat, next_step_mat)
 

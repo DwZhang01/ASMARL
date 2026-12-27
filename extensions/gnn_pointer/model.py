@@ -142,20 +142,24 @@ class _GraphAggCache:
 def sage_encode(input_proj: nn.Linear, layers: nn.ModuleList, norms: nn.ModuleList,
                 drop: nn.Dropout, agg_cache: _GraphAggCache,
                 node_features: torch.Tensor, padded_adj: torch.Tensor,
-                valid_mask: torch.Tensor) -> torch.Tensor:
+                valid_mask: torch.Tensor, norm_first: bool = True) -> torch.Tensor:
     """Shared residual GraphSAGE encoder with sparse aggregation.
 
     Node-major (N, B, d) internally so the per-layer spmm is a free reshape;
     one transpose in, one (view) transpose out.  Returns (B, N, d).
+    Pre-norm by default (h += f(LN(h))); ``norm_first=False`` is the post-norm
+    order with the same parameters (h = LN(h + f(h))).
     """
     agg, agg_t = agg_cache.get(padded_adj, valid_mask)
     B, N, _ = node_features.shape
     h = input_proj(node_features).transpose(0, 1).contiguous()   # (N, B, d)
     d = h.size(-1)
     for layer, norm in zip(layers, norms):
-        hn = norm(h)
+        hn = norm(h) if norm_first else h
         aggn = _SpmmAgg.apply(agg, agg_t, hn.reshape(N, B * d)).view(N, B, d)
         h = h + drop(F.gelu(layer.lin_self(hn) + layer.lin_neigh(aggn)))
+        if not norm_first:
+            h = norm(h)
     return h.transpose(0, 1)                                     # (B, N, d) view
 
 
@@ -174,11 +178,13 @@ def _make_backbone_layers(backbone: str, d_model: int, n_layers: int) -> nn.Modu
 
 
 def _encode_backbone(backbone, input_proj, layers, norms, drop, agg_cache,
-                     node_features, padded_adj, valid_mask):
+                     node_features, padded_adj, valid_mask, norm_first: bool = True):
     """Dispatch to the SAGE SpMM encoder or the generic dense-gather encoder."""
     if backbone == "sage":
         return sage_encode(input_proj, layers, norms, drop, agg_cache,
-                           node_features, padded_adj, valid_mask)
+                           node_features, padded_adj, valid_mask, norm_first=norm_first)
+    if not norm_first:
+        raise ValueError("post-norm is implemented for the sage backbone only")
     from extensions.gnn_pointer.backbones import generic_encode
     return generic_encode(input_proj, layers, norms, drop,
                           node_features, padded_adj, valid_mask)
@@ -218,7 +224,8 @@ class GNNPointerModel(nn.Module):
     def encode(self, node_features, padded_adj, valid_mask) -> torch.Tensor:
         return _encode_backbone(
             self.backbone, self.input_proj, self.layers, self.norms, self.drop,
-            self._agg_cache, node_features, padded_adj, valid_mask)
+            self._agg_cache, node_features, padded_adj, valid_mask,
+            norm_first=getattr(self, "norm_first", True))
 
     # ---- shared forward: returns node embeddings, v_sum, action_logits ----
     def _forward(self, obs) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:

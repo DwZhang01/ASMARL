@@ -1,12 +1,12 @@
 """Visualize PUCT-H pursuit on real cities (canonical GIF/panel style).
 
-For each requested final-test city: roll ONE matched-spawn episode with the
-fast PUCT-H pursuer (512 sims/move) and one with Hungarian, on real street
-coordinates (load_city, largest-CC relabeled). Outputs, per city:
+For each requested final-test city: roll ONE episode with the fast PUCT-H
+pursuer (512 sims/move) on real street coordinates (load_city, largest-CC
+relabeled). Outputs, per city:
 
   * <city>_puct_3v5.gif        PUCT-H episode, every timestep drawn;
-  * <city>_puct_vs_hung.png    2x4 snapshot panel (rows = method, columns =
-                               four timestamps), Fig.-4 style.
+  * <city>_puct_panel.png      1x4 snapshot panel (four timestamps),
+                               Fig.-4 style.
 
     python -m extensions.puct_baseline.render_puct \
         --cities hangzhou,guayaquil --sims 512 --seed 12345
@@ -25,7 +25,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 from graph_pe_env import VecGraphPursuitEvasionEnv  # noqa: E402
-from compare_strategies import all_pairs_bfs, make_hungarian_strategy  # noqa: E402
 from experiments.real_networks.render_heldout_gifs import collect, fig_to_image  # noqa: E402
 from experiments.real_networks.render_size_gifs import load_city  # noqa: E402
 from experiments.real_networks.render_gnn_gifs import draw  # noqa: E402
@@ -55,7 +54,7 @@ def _rollout(env, fn, T, seed):
 
 
 def render_city(name, n_p, n_e, T, sims, seed, out_dir, fps=6,
-                graphs_dir=None, compare=False):
+                graphs_dir=None):
     adj, xy, _ = load_city(name, graphs_dir or FT_GRAPHS["small"])
     xy = np.asarray(xy)
     segs = [(xy[u], xy[v]) for u in adj for v in adj[u] if u < v]
@@ -70,11 +69,6 @@ def render_city(name, n_p, n_e, T, sims, seed, out_dir, fps=6,
     puct_fn_masked, _ = make_puct_strategy(env, pol)
     traces = {}
     traces["PUCT-H"] = _rollout(env, lambda obs: puct_fn_masked(obs, None), T, seed)
-
-    if compare:
-        dist_mat, next_step = all_pairs_bfs({u: list(adj[u]) for u in adj})
-        hung = make_hungarian_strategy(env, dist_mat, next_step)
-        traces["Hungarian"] = _rollout(env, hung, T, seed)
 
     os.makedirs(out_dir, exist_ok=True)
 
@@ -94,9 +88,8 @@ def render_city(name, n_p, n_e, T, sims, seed, out_dir, fps=6,
     print(f"  saved {os.path.relpath(gif, _ROOT)} "
           f"(len={length}, cap={int(C[length].sum())}/{n_e})")
 
-    # --- panel: four snapshots (plus a matched-spawn Hungarian row with
-    # --compare) ---
-    methods = ["PUCT-H"] + (["Hungarian"] if compare else [])
+    # --- panel: four snapshots ---
+    methods = ["PUCT-H"]
     fig, axes = plt.subplots(len(methods), 4,
                              figsize=(19, 5.2 * len(methods)), dpi=100,
                              squeeze=False)
@@ -111,8 +104,7 @@ def render_city(name, n_p, n_e, T, sims, seed, out_dir, fps=6,
     fig.suptitle(f"{name}  (n={len(adj)}, {n_p}P vs {n_e}E flee, T={T})",
                  fontsize=14)
     fig.tight_layout(rect=(0, 0, 1, 0.96))
-    suffix = "puct_vs_hung" if compare else "puct_panel"
-    png = os.path.join(out_dir, f"{name}_{suffix}.png")
+    png = os.path.join(out_dir, f"{name}_puct_panel.png")
     fig.savefig(png)
     plt.close(fig)
     print(f"  saved {os.path.relpath(png, _ROOT)}")
@@ -123,8 +115,6 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cities", default="hangzhou,guayaquil")
     p.add_argument("--scale", default="small", choices=["small", "medium", "large"])
-    p.add_argument("--compare", action="store_true",
-                   help="add a matched-spawn Hungarian row to the panel")
     p.add_argument("--n_pursuers", type=int, default=3)
     p.add_argument("--n_evaders", type=int, default=5)
     p.add_argument("--max_steps", type=int, default=500)
@@ -136,7 +126,7 @@ def main():
         print(f"[render] {name}")
         render_city(name, args.n_pursuers, args.n_evaders, args.max_steps,
                     args.sims, args.seed, args.out_dir,
-                    graphs_dir=FT_GRAPHS[args.scale], compare=args.compare)
+                    graphs_dir=FT_GRAPHS[args.scale])
 
 
 if __name__ == "__main__":

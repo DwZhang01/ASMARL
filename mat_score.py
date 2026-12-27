@@ -132,10 +132,16 @@ class MultiHeadAttention(nn.Module):
 
 
 class TransformerBlock(nn.Module):
-    """Pre-norm Transformer block: LN → Self-Attn → Residual → LN → FFN → Residual."""
+    """Transformer block, pre-norm by default: LN → Self-Attn → Residual → LN → FFN → Residual.
 
-    def __init__(self, d_model: int, n_heads: int, d_ff: int | None = None, dropout: float = 0.0):
+    ``norm_first=False`` gives the post-norm (AIAYN) order with the same
+    parameters: x = LN1(x + Attn(x)); x = LN2(x + FFN(x)).
+    """
+
+    def __init__(self, d_model: int, n_heads: int, d_ff: int | None = None, dropout: float = 0.0,
+                 norm_first: bool = True):
         super().__init__()
+        self.norm_first = norm_first
         d_ff = d_ff or 4 * d_model
         self.ln1 = nn.LayerNorm(d_model)
         self.self_attn = MultiHeadAttention(d_model, n_heads, dropout)
@@ -154,6 +160,9 @@ class TransformerBlock(nn.Module):
             x:    (B, seq, d_model)
             mask: (B, 1, 1, seq) — True = masked.
         """
+        if not self.norm_first:
+            x = self.ln1(x + self.self_attn(x, x, x, mask))
+            return self.ln2(x + self.ffn(x))
         h = self.ln1(x)
         x = x + self.self_attn(h, h, h, mask)
         x = x + self.ffn(self.ln2(x))
@@ -1585,12 +1594,66 @@ class PostNormDecoderLayer(nn.Module):
         return x
 
 
+class PreNormEncoderLayer(nn.Module):
+    """Pre-norm encoder: LN -> self-attn -> residual -> LN -> FFN -> residual."""
+
+    def __init__(self, d_model: int, n_heads: int, d_ff: int | None = None,
+                 dropout: float = 0.0):
+        super().__init__()
+        d_ff = d_ff or 4 * d_model
+        self.self_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.ln1 = nn.LayerNorm(d_model)
+        self.ffn = _ffn(d_model, d_ff, dropout)
+        self.ln2 = nn.LayerNorm(d_model)
+
+    def forward(self, x: torch.Tensor,
+                mask: torch.Tensor | None = None) -> torch.Tensor:
+        h = self.ln1(x)
+        x = x + self.self_attn(h, h, h, mask)
+        return x + self.ffn(self.ln2(x))
+
+
+class PreNormDecoderLayer(nn.Module):
+    """Interleaved pre-norm decoder with cross-attention in every layer.
+
+    The encoder memory is final-normalized once by :class:`AIAYNEncoder` and
+    supplied unchanged to every decoder layer. Candidate self-attention is
+    intentionally non-causal because action candidates form a set rather than
+    an ordered output sequence.
+    """
+
+    def __init__(self, d_model: int, n_heads: int, d_ff: int | None = None,
+                 dropout: float = 0.0):
+        super().__init__()
+        d_ff = d_ff or 4 * d_model
+        self.self_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.ln1 = nn.LayerNorm(d_model)
+        self.cross_attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.ln2 = nn.LayerNorm(d_model)
+        self.ffn = _ffn(d_model, d_ff, dropout)
+        self.ln3 = nn.LayerNorm(d_model)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        enc: torch.Tensor,
+        self_mask: torch.Tensor | None = None,
+        kv_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        h = self.ln1(x)
+        x = x + self.self_attn(h, h, h, self_mask)
+        x = x + self.cross_attn(self.ln2(x), enc, enc, kv_mask)
+        return x + self.ffn(self.ln3(x))
+
+
 class AIAYNEncoder(nn.Module):
-    """Post-norm centralized encoder; call-compatible with CentralizedEncoder.
+    """AIAYN-style centralized encoder; call-compatible with CentralizedEncoder.
 
     Same inputs/outputs and V_sum masking semantics as the core encoder
     (mat_score.CentralizedEncoder): ID encoding only for agent_id >= 0, value
-    sum over real, non-padded agents only.
+    sum over real, non-padded agents only. Post-norm is the compatibility
+    default; ``norm_first=True`` selects the matched pre-norm path plus a final
+    encoder normalization.
     """
 
     def __init__(
@@ -1604,23 +1667,35 @@ class AIAYNEncoder(nn.Module):
         max_agents: int = 128,
         agent_dist_features: bool = False,
         staleness_features: bool = False,
+        norm_first: bool = False,
+        extra_feats: int = 0,
     ):
         super().__init__()
         self.d_model = d_model
         self.d_anchor = d_anchor
         self.agent_dist_features = agent_dist_features
         self.staleness_features = staleness_features
+        self.norm_first = bool(norm_first)
+        # extra_feats: trailing feature columns appended by a caller (e.g. the
+        # side-to-move and time-left columns of extensions/game); 0 keeps the
+        # projection width identical to every existing checkpoint.
+        self.extra_feats = int(extra_feats)
         self.input_proj = nn.Linear(
-            _feat_width(d_anchor, agent_dist_features, staleness_features), d_model)
+            _feat_width(d_anchor, agent_dist_features, staleness_features) + self.extra_feats,
+            d_model)
         self.agent_id_enc = SinusoidalAgentIDEncoding(d_model, max_agents)
 
         # Ablation switches, same semantics as the core encoder.
         self.use_agent_id = True
         self.zero_local_occ = False
 
+        layer_type = PreNormEncoderLayer if self.norm_first else PostNormEncoderLayer
         self.layers = nn.ModuleList(
-            [PostNormEncoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)]
+            [layer_type(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)]
         )
+        # The Identity default adds no state_dict entries, preserving strict
+        # compatibility with every existing post-norm checkpoint.
+        self.final_norm = nn.LayerNorm(d_model) if self.norm_first else nn.Identity()
         self.value_head = nn.Sequential(
             nn.LayerNorm(d_model),
             nn.Linear(d_model, d_model),
@@ -1650,7 +1725,7 @@ class AIAYNEncoder(nn.Module):
         attn_mask = agent_mask.unsqueeze(1).unsqueeze(2) if agent_mask is not None else None
         for layer in self.layers:
             x = layer(x, attn_mask)
-        encoder_emb = x
+        encoder_emb = self.final_norm(x)
 
         v_per_agent = self.value_head(encoder_emb)
         value_invalid = (agent_ids < 0).unsqueeze(-1)
@@ -1693,13 +1768,44 @@ class FixedSlotActionHead(nn.Module):
         return ((x * self.weight).sum(dim=-1) + self.bias).unsqueeze(-1)
 
 
+SCORE_HEADS = ("mlp", "ln_linear", "linear")
+
+
+def make_score_head(d_model: int, kind: str = "mlp") -> nn.Module:
+    """Shared per-candidate scoring head ``g_score`` (scoring-head ablation).
+
+    Args:
+        d_model: Candidate embedding width.
+        kind: ``"mlp"`` is LN-Linear-GELU-Linear, the default of the core,
+            joint and GNN models (module layout unchanged, so old checkpoints
+            load). ``"ln_linear"`` is LN-Linear(d, 1). ``"linear"`` is a bare
+            Linear(d, 1), the AIAYN output projection.
+
+    Returns:
+        A module mapping ``(..., d_model)`` to ``(..., 1)``.
+    """
+    if kind == "mlp":
+        return nn.Sequential(
+            nn.LayerNorm(d_model),
+            nn.Linear(d_model, d_model // 2),
+            nn.GELU(),
+            nn.Linear(d_model // 2, 1),
+        )
+    if kind == "ln_linear":
+        return nn.Sequential(nn.LayerNorm(d_model), nn.Linear(d_model, 1))
+    if kind == "linear":
+        return nn.Linear(d_model, 1)
+    raise ValueError(f"unknown score head {kind!r}; expected one of {SCORE_HEADS}")
+
+
 class AIAYNDecoder(nn.Module):
-    """Post-norm interleaved decoder; call-compatible with DecentralizedDecoder.
+    """AIAYN-style interleaved decoder; compatible with DecentralizedDecoder.
 
     n_layers x [self-attn over the candidate tokens -> cross-attn into the
     encoder output -> FFN], then the action head + masked softmax. The head is
     a single Linear (AIAYN output projection) by default; ``mlp_head=True``
-    uses the core two-layer scoring MLP instead.
+    uses the core two-layer scoring MLP instead. Post-norm is the compatibility
+    default; ``norm_first=True`` applies pre-norm with a final decoder norm.
     """
 
     def __init__(
@@ -1715,14 +1821,19 @@ class AIAYNDecoder(nn.Module):
         staleness_features: bool = False,
         mlp_head: bool = False,
         fixed_action_slots: int | None = None,
+        norm_first: bool = False,
+        extra_feats: int = 0,
     ):
         super().__init__()
         self.d_model = d_model
         self.d_anchor = d_anchor
         self.agent_dist_features = agent_dist_features
         self.staleness_features = staleness_features
+        self.norm_first = bool(norm_first)
+        self.extra_feats = int(extra_feats)   # see AIAYNEncoder
         self.input_proj = nn.Linear(
-            _feat_width(d_anchor, agent_dist_features, staleness_features), d_model)
+            _feat_width(d_anchor, agent_dist_features, staleness_features) + self.extra_feats,
+            d_model)
         self.agent_id_enc = SinusoidalAgentIDEncoding(d_model, max_agents)
 
         # Ablation switches, same semantics as the core decoder.
@@ -1730,9 +1841,11 @@ class AIAYNDecoder(nn.Module):
         self.zero_local_occ = False
         self.mask_stay = False
 
+        layer_type = PreNormDecoderLayer if self.norm_first else PostNormDecoderLayer
         self.layers = nn.ModuleList(
-            [PostNormDecoderLayer(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)]
+            [layer_type(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)]
         )
+        self.final_norm = nn.LayerNorm(d_model) if self.norm_first else nn.Identity()
         if mlp_head and fixed_action_slots is not None:
             raise ValueError("mlp_head and fixed_action_slots are mutually exclusive")
         self.fixed_action_slots = fixed_action_slots
@@ -1774,6 +1887,8 @@ class AIAYNDecoder(nn.Module):
         for layer in self.layers:
             x = layer(x, encoder_emb, self_mask=sa_mask, kv_mask=ca_mask)
 
+        x = self.final_norm(x)
+
         action_logits = self.action_head(x).squeeze(-1)
 
         if self.mask_stay:
@@ -1796,7 +1911,7 @@ class AIAYNDecoder(nn.Module):
 
 
 class MATScoreAIAYN(MATScore):
-    """MATScore with the encoder/decoder swapped for the AIAYN post-norm pair.
+    """MATScore with a matched post/pre-norm AIAYN encoder-decoder pair.
 
     act / evaluate / get_value / _forward_full are inherited unchanged; they
     only touch ``self.encoder`` and ``self.decoder`` through the shared call
@@ -1823,6 +1938,8 @@ class MATScoreAIAYN(MATScore):
         staleness_features: bool = False,
         mlp_head: bool = False,
         fixed_action_slots: int | None = None,
+        norm_first: bool = False,
+        extra_feats: int = 0,
     ):
         # Parent builds the core pre-norm modules (placeholder depths) and all
         # PPO plumbing; the two modules are replaced right below.
@@ -1839,18 +1956,24 @@ class MATScoreAIAYN(MATScore):
         self.n_decoder_layers = n_decoder_layers
         self.mlp_head = mlp_head
         self.fixed_action_slots = fixed_action_slots
+        self.norm_first = bool(norm_first)
+        # Width of the trailing feature columns appended by the caller (0 for
+        # every headline checkpoint; 2 for the two-sided game actor).
+        self.extra_feats = int(extra_feats)
         self.encoder = AIAYNEncoder(
             d_anchor=d_anchor, d_model=d_model, n_heads=n_heads,
             n_layers=n_encoder_layers, d_ff=d_ff, dropout=dropout,
             max_agents=max_agents, agent_dist_features=agent_dist_features,
-            staleness_features=staleness_features,
+            staleness_features=staleness_features, norm_first=self.norm_first,
+            extra_feats=self.extra_feats,
         )
         self.decoder = AIAYNDecoder(
             d_anchor=d_anchor, d_model=d_model, n_heads=n_heads,
             n_layers=n_decoder_layers, d_ff=d_ff, dropout=dropout,
             max_agents=max_agents, agent_dist_features=agent_dist_features,
             staleness_features=staleness_features, mlp_head=mlp_head,
-            fixed_action_slots=fixed_action_slots,
+            fixed_action_slots=fixed_action_slots, norm_first=self.norm_first,
+            extra_feats=self.extra_feats,
         )
         # Parent applied the ablation switches to the discarded core modules;
         # re-apply them to the swapped-in pair.
@@ -1863,12 +1986,15 @@ class MATScoreAIAYN(MATScore):
 
 def build_aiayn_from_config(cfg: dict, env, device) -> MATScoreAIAYN:
     """Rebuild MATScoreAIAYN from a training config.json (eval-side loader)."""
+    norm_style = aiayn_norm_style_from_config(cfg)
     model = MATScoreAIAYN(
         d_anchor=env.d_anchor,
         d_model=cfg["d_model"],
         n_heads=cfg["n_heads"],
         n_encoder_layers=cfg["n_encoder_layers"],
         n_decoder_layers=cfg["n_decoder_layers"],
+        d_ff=cfg.get("d_ff"),
+        dropout=float(cfg.get("dropout", 0.0)),
         max_agents=cfg["n_pursuers"] + cfg["n_evaders"] + 16,
         disable_agent_id=cfg.get("disable_agent_id", False),
         mask_stay=cfg.get("mask_stay", False),
@@ -1877,11 +2003,34 @@ def build_aiayn_from_config(cfg: dict, env, device) -> MATScoreAIAYN:
         staleness_features=cfg.get("staleness_features", False),
         mlp_head=cfg.get("mlp_head", False),
         fixed_action_slots=cfg.get("fixed_action_slots"),
+        norm_first=(norm_style == "pre"),
+        extra_feats=int(cfg.get("extra_feats", 0)),
     )
     if cfg.get("dueling_critic", False):
         model.enable_dueling_critic()
     model = model.to(device)
     return model
+
+
+def aiayn_norm_style_from_config(cfg: dict) -> str:
+    """Resolve and validate the redundant AIAYN norm metadata.
+
+    Historical checkpoints only contain ``norm_style='post'``; newer configs
+    also persist the executable ``norm_first`` flag. If both are present they
+    must agree so an evaluator cannot silently mislabel or rebuild a model with
+    the opposite residual convention.
+    """
+
+    expected = "pre" if bool(cfg.get("norm_first", False)) else "post"
+    declared = cfg.get("norm_style")
+    if declared is not None and declared not in {"pre", "post"}:
+        raise ValueError(f"norm_style must be 'pre' or 'post', got {declared!r}")
+    if declared is not None and declared != expected:
+        raise ValueError(
+            f"conflicting AIAYN norm metadata: norm_style={declared!r}, "
+            f"norm_first={cfg.get('norm_first')!r}"
+        )
+    return expected
 
 
 def model_from_config(cfg: dict, d_anchor: int, max_agents: int | None = None):
@@ -1899,6 +2048,7 @@ def model_from_config(cfg: dict, d_anchor: int, max_agents: int | None = None):
     common = dict(
         d_anchor=d_anchor, d_model=cfg["d_model"], n_heads=cfg["n_heads"],
         n_encoder_layers=cfg["n_encoder_layers"], max_agents=max_agents,
+        d_ff=cfg.get("d_ff"), dropout=float(cfg.get("dropout", 0.0)),
         disable_agent_id=bool(cfg.get("disable_agent_id", False)),
         mask_stay=bool(cfg.get("mask_stay", False)),
         zero_local_occupancy=bool(cfg.get("zero_local_occupancy", False)),
@@ -1907,10 +2057,12 @@ def model_from_config(cfg: dict, d_anchor: int, max_agents: int | None = None):
     )
     if (cfg.get("decoder_layout") == "interleaved"
             or cfg.get("variant") == "encdec_aiayn"):
+        norm_style = aiayn_norm_style_from_config(cfg)
         model = MATScoreAIAYN(
             n_decoder_layers=int(cfg.get("n_decoder_layers", 1)),
             mlp_head=bool(cfg.get("mlp_head", False)),
             fixed_action_slots=cfg.get("fixed_action_slots"),
+            norm_first=(norm_style == "pre"),
             **common,
         )
     else:

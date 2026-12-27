@@ -13,15 +13,15 @@ Cells whose name contains 'large' are kept off GPU0 (the 8GB 3070 OOMs on n~7k).
   python ftq.py --set t3 run <id> --gpu 0
 """
 from __future__ import annotations
-import argparse, json, subprocess
+import argparse, json, os, subprocess
 
-ROOT = "/home/zdw/codefiles/marl/gpe_mat"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 # Canonical result dir (repointed from the 2026-07 session scratchpad after the
 # t3big fills finished; all prior finaltest JSONs were rescued/synced here).
 OUT = f"{ROOT}/experiments/real_networks/osm_traintest/results_fresh"
 LOGDIR = f"{ROOT}/experiments/real_networks/osm_traintest/logs"
 FT = f"{ROOT}/experiments/real_networks/dataset_finaltest"
-PC = "/data/zdw/ft_cache"
+PC = os.environ.get("ASMARL_FT_CACHE", f"{FT}/.cache")
 S5 = [0, 1, 3, 42, 99]
 S3 = [0, 1, 3]
 EVGNN = "extensions.gnn_pointer.eval_gnn"
@@ -114,32 +114,14 @@ def js_t7():
     return J
 
 
-def js_t8():
-    # Self-play robustness on the fresh final-test split: frozen agent-dist
-    # pursuer (s0) vs learned BR-evader AND flee, per evader seed x scale. The
-    # transfer driver emits both rows in one run ({learned, flee} JSON keys).
-    J = []
-    for scale in ("small", "medium", "large"):
-        for sd in S5:
-            out = f"t8_{scale}_s{sd}.json"
-            J.append(dict(name=f"t8_s{sd}_{scale}", out=out, keys=("learned", "flee"),
-                          cmd=(f"python -m selfplay.eval_evader_transfer "
-                               f"--pursuer_ckpt checkpoints/osm_asmat_agentdist_s0 "
-                               f"--evader_ckpt checkpoints/selfplay_evader_r1_s{sd} "
-                               f"--dataset ft_{scale} --n_episodes 16 --out {OUT}/{out}")))
-    return J
-
-
 def js_t3big():
     # Diagnostic: Table-3 absolute-backbone models at 10/20/50v50 across the
-    # three fresh scales (saturation-vs-features question). Transformer/MAPPO
-    # rows fold agent IDs (diag_t3big_fresh); absolute AS-GNN scales natively
-    # via eval_gnn. Seed 0 (exploratory; extend seeds if it enters the paper).
+    # three fresh scales (saturation-vs-features question). Seed 0
+    # (exploratory; extend seeds if it enters the paper). The mat/mappo arms
+    # were removed in the 2026-08 legacy cleanup (their model classes are gone).
     J = []
-    for m in ("asmat", "mat", "mappo"):
-        # mappo's slot head is fixed at the trained K=37; the fresh Medium/Large
-        # pools need K=48, so mappo evaluates on Small only.
-        scales = ("small",) if m == "mappo" else ("small", "medium", "large")
+    for m in ("asmat",):
+        scales = ("small", "medium", "large")
         for scale in scales:
             out = f"t3big_{m}_s0_{scale}.json"
             J.append(dict(name=f"t3big_{m}_s0_{scale}", out=out, keys=T7_KEYS,
@@ -180,7 +162,7 @@ def js_citypair():
 
 
 JOBSETS = {"finaltest": js_finaltest, "t4": js_t4, "t3": js_t3, "t7": js_t7,
-           "t8": js_t8, "t3big": js_t3big, "citypair": js_citypair}
+           "t3big": js_t3big, "citypair": js_citypair}
 
 
 def build_jobs(jobset):

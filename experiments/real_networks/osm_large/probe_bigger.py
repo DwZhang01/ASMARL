@@ -17,7 +17,7 @@ import tempfile
 import networkx as nx
 import osmnx as ox
 
-OSMIUM = "/home/zdw/miniconda3/envs/osmtools/bin/osmium"
+OSMIUM = os.environ.get("ASMARL_OSMIUM", "osmium")
 CONSOLIDATE_TOL_M = 15
 
 
@@ -34,9 +34,10 @@ def continent_for(region, lat, lon):
         return "europe"
     return region
 
-DRIVE = "/data/zdw/osm_pbf/drive"
-CITIES_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "cities_large.csv")
+_REAL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PBF_DIR = os.environ.get("ASMARL_PBF_DIR", os.path.join(_REAL_DIR, "cache", "osm_pbf"))
+DRIVE = os.path.join(PBF_DIR, "drive")
+CITIES_CSV = os.path.join(_REAL_DIR, "cities_large.csv")
 RADII = [4000, 5000, 6500, 8000]
 PROBE = ["cairo_downtown", "istanbul_fatih", "mexico_city_centro",
          "sao_paulo_centro", "paris_marais", "london_soho", "delhi_connaught",

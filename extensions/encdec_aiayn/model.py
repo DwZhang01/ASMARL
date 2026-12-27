@@ -25,9 +25,13 @@ from mat_score import (  # noqa: F401, E402
     AIAYNEncoder,
     FixedSlotActionHead,
     MATScoreAIAYN,
+    PreNormDecoderLayer,
+    PreNormEncoderLayer,
     PostNormDecoderLayer,
     PostNormEncoderLayer,
+    aiayn_norm_style_from_config,
     build_aiayn_from_config,
+    model_from_config,
 )
 
 __all__ = [
@@ -35,7 +39,11 @@ __all__ = [
     "AIAYNEncoder",
     "FixedSlotActionHead",
     "MATScoreAIAYN",
+    "PreNormDecoderLayer",
+    "PreNormEncoderLayer",
     "PostNormDecoderLayer",
     "PostNormEncoderLayer",
+    "aiayn_norm_style_from_config",
     "build_aiayn_from_config",
+    "model_from_config",
 ]

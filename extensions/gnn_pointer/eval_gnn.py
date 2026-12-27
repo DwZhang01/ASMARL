@@ -23,7 +23,7 @@ from experiments.real_networks.osm_traintest.osm_pool import build_osm_pool, rep
 from experiments.real_networks.osm_traintest.eval_osm import pad_entries_to_k
 from compare_strategies import (
     all_pairs_bfs, evaluate_strategy, make_greedy_strategy,
-    make_hungarian_strategy, make_random_strategy,
+    make_random_strategy, policy_only_kwargs,
 )
 from extensions.gnn_pointer.model import GNNPointerModel
 from extensions.gnn_pointer.gnn_obs import build_gnn_obs
@@ -39,10 +39,17 @@ def load_gnn(ckpt_dir, env, device):
     model = _Cls(d_anchor=0 if cfg.get("anchor_free") else env.d_anchor,
                  d_model=cfg["d_model"], n_layers=cfg["n_layers"],
                  agent_dist_features=cfg.get("agent_dist_features", False),
-                 backbone=cfg.get("backbone", "sage")).to(device)
+                 backbone=cfg.get("backbone", "sage"),
+                 **({"score_head": cfg["score_head"]}
+                    if cfg.get("score_head", "mlp") != "mlp" else {})).to(device)
     blob = torch.load(os.path.join(ckpt_dir, "ckpt_final.pt"),
                       map_location=device, weights_only=False)
     model.load_state_dict(blob["model_state_dict"])
+    if cfg.get("norm_style") == "post":
+        # Post-norm runs (--post_norm) reuse the pre-norm module layout; switch the
+        # residual order as strong_evader.evaluate.load_learned does.
+        from extensions.strong_evader.post_norm import set_post_norm
+        set_post_norm(model)
     model.eval()
     return model, cfg
 
@@ -53,7 +60,8 @@ def make_gnn_strategy(env, model, deterministic=False, strip_anchor=False):
     def wrap(_obs):
         with torch.no_grad():
             actions, _, _, _ = model.act(build_gnn_obs(env, strip_anchor=strip_anchor),
-                                         deterministic=deterministic)
+                                         deterministic=deterministic,
+                                         **policy_only_kwargs(model))
         return actions
     return wrap
 
@@ -67,7 +75,7 @@ def run_eval_gnn(model, cfg, full_pool, K, test_entries, device, *,
                          evader_strategy=evader_strategy)
     max_steps = cfg["max_steps"]
     per_graph = {s: [] for s in strategies}
-    need_dist = any(s in ("Hungarian", "Greedy") for s in strategies)
+    need_dist = any(s == "Greedy" for s in strategies)
     for gi, entry in enumerate(test_entries):
         env.rebind_graph(entry)
         if need_dist:
@@ -78,8 +86,6 @@ def run_eval_gnn(model, cfg, full_pool, K, test_entries, device, *,
                 fn = make_gnn_strategy(env, model,
                                        strip_anchor=cfg.get("anchor_free", False))
                 needs_obs = True
-            elif sname == "Hungarian":
-                fn, needs_obs = make_hungarian_strategy(env, dist_mat, next_step_mat), False
             elif sname == "Greedy":
                 fn, needs_obs = make_greedy_strategy(env, dist_mat, next_step_mat), False
             elif sname == "Random":
@@ -114,7 +120,7 @@ def main():
     p.add_argument("--pool_cache", default=None,
                    help="pool cache base (base + _test_L50.pt); with --dataset_dir "
                         "this avoids the default cache and parallel-build races.")
-    p.add_argument("--strategies", default="Trained,Hungarian,Greedy,Random",
+    p.add_argument("--strategies", default="Trained,Greedy,Random",
                    help="comma-separated; pass 'Trained' alone to skip the slow "
                         "classical baselines (e.g. on huge n~7k).")
     p.add_argument("--evader_strategy", default="flee",

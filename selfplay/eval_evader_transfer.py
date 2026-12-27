@@ -33,13 +33,14 @@ def set_dataset(name: str) -> str | None:
         return None
     if name.startswith("ft_"):
         # fresh final-test split (dataset_finaltest/{small,medium,large}); reuses
-        # the prebuilt L=50 test caches in /data/zdw/ft_cache.
+        # the prebuilt L=50 test caches under ASMARL_FT_CACHE.
         scale = name[3:]
         d = os.path.join(_REAL, "dataset_finaltest", scale)
         osm_pool.DATASET_DIR = d
         osm_pool.MANIFEST = os.path.join(d, "manifest.csv")
         osm_pool.GRAPHS_DIR = os.path.join(d, "graphs")
-        return os.path.join("/data/zdw/ft_cache", f"{scale}_pool")
+        cache = os.environ.get("ASMARL_FT_CACHE", os.path.join(_REAL, "dataset_finaltest", ".cache"))
+        return os.path.join(cache, f"{scale}_pool")
     d = os.path.join(_REAL, f"dataset_{name}")
     osm_pool.DATASET_DIR = d
     osm_pool.MANIFEST = os.path.join(d, "manifest.csv")

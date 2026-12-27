@@ -269,8 +269,6 @@ def make_joint_neural_root_puct_strategy(
         neural_temperature=neural_temperature)
     timing = {"plans": 0, "plan_s": 0.0,
               "network_forwards": 0, "network_s": 0.0}
-    step_ctr = {"t": 0}
-
     def fn(obs, active=None):
         t_net = time.perf_counter()
         joint = enumerate_ar_joint_log_probs(model, obs)
@@ -282,8 +280,11 @@ def make_joint_neural_root_puct_strategy(
         p_pos = env.pursuer_pos.detach().cpu().numpy()
         e_pos = env.obs_evader_pos.detach().cpu().numpy()
         cap = env.captured.detach().cpu().numpy()
-        t = step_ctr["t"]
-        step_ctr["t"] += 1
+        # Elapsed steps of each env's own episode. Environments auto-reset at
+        # different times during training, so a shared call counter would
+        # drift past the horizon; with one episode per env (evaluation) the
+        # two agree.
+        t_env = env.step_count.detach().cpu().numpy()
         for b in range(B):
             if active is not None and not bool(active[b]):
                 continue
@@ -294,7 +295,7 @@ def make_joint_neural_root_puct_strategy(
                 logp_b.detach().cpu().numpy())
             t_plan = time.perf_counter()
             targets, _ = policy.act(
-                p_pos[b], e_pos[b], cap[b], t,
+                p_pos[b], e_pos[b], cap[b], int(t_env[b]),
                 root_actions=root_actions, root_priors=root_prior)
             timing["plan_s"] += time.perf_counter() - t_plan
             timing["plans"] += 1

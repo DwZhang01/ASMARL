@@ -49,10 +49,26 @@ from extensions.puct_baseline.soft_spd import SoftSPDPursuer
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FT = os.path.join(ROOT, "experiments", "real_networks", "dataset_finaltest")
 PC = os.environ.get("POOL_CACHE_ROOT", os.path.join(FT, ".cache"))
-ASMAT = os.path.join(ROOT, "checkpoints", "osm_aiayn_rel_noid_s0")
-ASMAT_JOINT = os.path.join(
-    ROOT, "checkpoints", "osm_jointall_ar_sepcrit_noid_s0")
-ASGNN = os.path.join(ROOT, "checkpoints", "osm_gnn_af_sepcrit_mb2048_s0")
+
+
+def _ckpt(env_var: str, default: str) -> str:
+    """Checkpoint directory from ``env_var`` (repo-relative or absolute) or ``default``.
+
+    The defaults are the submitted checkpoints. The revision times its revised
+    checkpoints by setting BENCH_ENCDEC_CKPT, BENCH_JOINT_CKPT and BENCH_GNN_CKPT;
+    the architectures are unchanged, so the timing depends on them only through
+    the network shapes.
+    """
+    path = os.environ.get(env_var, default)
+    return path if os.path.isabs(path) else os.path.join(ROOT, path)
+
+
+ASMAT = _ckpt("BENCH_ENCDEC_CKPT", "checkpoints/osm_aiayn_rel_noid_s0")
+ASMAT_JOINT = _ckpt("BENCH_JOINT_CKPT", "checkpoints/osm_jointall_ar_sepcrit_noid_s0")
+ASGNN = _ckpt("BENCH_GNN_CKPT", "checkpoints/osm_gnn_af_sepcrit_mb2048_s0")
+CHECKPOINTS = {"encdec": os.path.relpath(ASMAT, ROOT),
+               "joint": os.path.relpath(ASMAT_JOINT, ROOT),
+               "gnn": os.path.relpath(ASGNN, ROOT)}
 
 
 def _cpu_name() -> str | None:
@@ -103,6 +119,14 @@ def _fast_policy(env, *, seed: int = 0):
 
 
 def _time_strategy(env, fn, *, warmup: int, steps: int) -> dict:
+    # Reproducibility note: build_eval_env() currently creates each fresh env
+    # with seed=0, so this first reset intentionally reproduces the seed-0
+    # initial state used by results/policy_latency.json.  The environment seed
+    # below controls later auto-resets, while the Torch seed controls stochastic
+    # policy sampling.  Do not simply move manual_seed(12345) above reset(): that
+    # changes the initial-state protocol and requires regenerating the JSON and
+    # rechecking supplement tab:decision-latency.  A future cleanup should name
+    # and record the initial-state, auto-reset, and policy seeds separately.
     obs = env.reset()
     env._rng.manual_seed(12345)
     torch.manual_seed(12345)
@@ -245,6 +269,7 @@ def main() -> None:
         print(f"[{scale}] {means}", flush=True)
     out = {
         "protocol": {
+            "checkpoints": CHECKPOINTS,
             "unit": "ms per one 3v5 joint decision",
             "batch_size": 1,
             "environment_transition_included": False,

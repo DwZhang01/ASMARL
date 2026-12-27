@@ -12,7 +12,7 @@ throughput -- the lifelong story in one counter.
     CUDA_VISIBLE_DEVICES=0 python -m extensions.lifelong_pe.render_lifelong \\
         --ckpt_dir checkpoints/osm_asmat_agentdist_s0 \\
         --cities barcelona_eixample,tokyo_shibuya \\
-        --strategies Trained,Hungarian --steps 500
+        --strategies Trained,Greedy --steps 500
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
 
 from compare_strategies import (  # noqa: E402
-    all_pairs_bfs, make_greedy_strategy, make_hungarian_strategy,
+    all_pairs_bfs, make_greedy_strategy,
     make_model_strategy)
 from experiments.arch_compare_500.eval_arch import load_model_and_config  # noqa: E402
 from experiments.real_networks.render_heldout_gifs import fig_to_image  # noqa: E402
@@ -145,9 +145,6 @@ def render_city(name, adj, xy, model, cfg, sname, args, device, out_dir):
                     device=device, seed=args.seed)
     if sname == "Trained":
         fn = make_model_strategy(env, model, deterministic=False)
-    elif sname == "Hungarian":
-        dist_mat, next_step_mat = all_pairs_bfs(adj)
-        fn = make_hungarian_strategy(env, dist_mat.to(device), next_step_mat.to(device))
     elif sname == "Greedy":
         dist_mat, next_step_mat = all_pairs_bfs(adj)
         fn = make_greedy_strategy(env, dist_mat.to(device), next_step_mat.to(device))
@@ -182,7 +179,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--ckpt_dir", default="checkpoints/osm_asmat_agentdist_s0")
     p.add_argument("--cities", default="barcelona_eixample,tokyo_shibuya")
-    p.add_argument("--strategies", default="Trained,Hungarian")
+    p.add_argument("--strategies", default="Trained,Greedy")
     p.add_argument("--graphs_dir", default=DEFAULT_GRAPHS)
     p.add_argument("--steps", type=int, default=500)
     p.add_argument("--respawn_delay", type=int, default=0)

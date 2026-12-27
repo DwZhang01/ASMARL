@@ -1,7 +1,7 @@
 """Evaluate an OSM-trained checkpoint on the 54 held-out test-city tiles.
 
 Reuses the arch_compare eval driver (matched starts, same env for every strategy)
-on the OSM test pool: Trained vs Hungarian / Greedy / Random, 3v5.
+on the OSM test pool: Trained vs Greedy / Random, 3v5.
 
 The eval env is built at the TRAINING action width (``global_max_actions`` from
 the train pool), and the test graphs are re-padded to it. This is required for the
@@ -53,7 +53,7 @@ def main():
                    help="explicit dataset dir (e.g. dataset_finaltest/small); test-only, overrides default pool.")
     p.add_argument("--pool_cache", default=None,
                    help="pool cache base (base + _test_L50.pt); with --dataset_dir avoids default cache + races.")
-    p.add_argument("--strategies", default="Trained,Hungarian,Greedy,Random",
+    p.add_argument("--strategies", default="Trained,Greedy,Random",
                    help="comma-separated; 'Trained' alone skips the slow classical baselines.")
     p.add_argument("--out", default=None)
     args = p.parse_args()
@@ -117,7 +117,7 @@ def main():
     if args.gen:
         # 3v1 (sanity: can 3 pursuers always corner a single evader?), plus the
         # 3v7 / 5v5 transfers. Baselines included so the table's gen-size baseline
-        # cells (Greedy/Random) fill too, not just Trained/Hungarian.
+        # cells (Greedy/Random) fill too, not just Trained.
         for gp, ge in [(3, 1), (3, 7), (5, 5)]:
             agg = run_eval(model, cfg, train_pool, K, test_entries, device,
                            n_pursuers=gp, n_evaders=ge, n_episodes=args.n_episodes,

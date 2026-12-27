@@ -95,20 +95,21 @@ def make_puct_strategy(env, policy):
     B, n_p = env.n_envs, env.n_pursuers
     padded = policy.game.padded_adj
     timing = {"plans": 0, "plan_s": 0.0}
-    step_ctr = {"t": 0}
-
     def fn(_obs, active=None):
         actions = torch.zeros(B, n_p, dtype=torch.long)
         p_pos = env.pursuer_pos.detach().cpu().numpy()
         e_pos = env.obs_evader_pos.detach().cpu().numpy()
         cap = env.captured.detach().cpu().numpy()
-        t = step_ctr["t"]
-        step_ctr["t"] += 1
+        # Elapsed steps of each env's own episode. Environments auto-reset at
+        # different times during training, so a shared call counter would
+        # drift past the horizon; with one episode per env (evaluation) the
+        # two agree.
+        t_env = env.step_count.detach().cpu().numpy()
         for b in range(B):
             if active is not None and not bool(active[b]):
                 continue  # first episode done; actions no longer scored
             t0 = time.perf_counter()
-            targets, _ = policy.act(p_pos[b], e_pos[b], cap[b], t)
+            targets, _ = policy.act(p_pos[b], e_pos[b], cap[b], int(t_env[b]))
             timing["plan_s"] += time.perf_counter() - t0
             timing["plans"] += 1
             for i in range(n_p):

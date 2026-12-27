@@ -4,7 +4,7 @@ Takes the ER-trained exit-game checkpoint and evaluates it, with NO
 fine-tuning, on real road networks from the osm_traintest HELD-OUT (test)
 split: exits re-selected per city (spread), anchor distances rebuilt on the
 city graph, same 3P/3E composition and reward setup as training. Baselines
-(Greedy / Hungarian / ExitGuard / Random) run through the same envs on the
+(Greedy / ExitGuard / Random) run through the same envs on the
 same matched starts.
 
 Usage:
@@ -34,7 +34,7 @@ for p in (str(_ROOT), str(_HERE)):
 from mat_score import model_from_config  # noqa: E402
 from compare_strategies import (  # noqa: E402
     find_checkpoint, all_pairs_bfs,
-    make_random_strategy, make_greedy_strategy, make_hungarian_strategy,
+    make_random_strategy, make_greedy_strategy,
     make_model_strategy,
 )
 from compare_exit import (  # noqa: E402
@@ -144,8 +144,6 @@ def main():
             "Trained": make_model_strategy(env, model, deterministic=False),
             "Greedy": exit_aware(
                 env, make_greedy_strategy(env, dist_mat, next_step_mat)),
-            "Hungarian": exit_aware(
-                env, make_hungarian_strategy(env, dist_mat, next_step_mat)),
             "ExitGuard": make_exit_guard_strategy(env, dist_mat, next_step_mat),
         }
         if not args.skip_random:
@@ -162,12 +160,12 @@ def main():
             row[sname] = {k: float(np.mean(v)) for k, v in st.items()}
         per_city[city] = {"n_nodes": len(adj),
                           "exits": env.exit_nodes.tolist(), **row}
-        tr, hu = row["Trained"], row["Hungarian"]
+        tr, gd = row["Trained"], row["Greedy"]
         print(f"[{city}] n={len(adj)}  "
               f"Trained cap={tr['captures']:.2f} esc={tr['escapes']:.2f} "
               f"clear={tr['all_captured'] * 100:.0f}% r={tr['reward']:+.1f}  |  "
-              f"Hungarian cap={hu['captures']:.2f} esc={hu['escapes']:.2f} "
-              f"r={hu['reward']:+.1f}", flush=True)
+              f"Greedy cap={gd['captures']:.2f} esc={gd['escapes']:.2f} "
+              f"r={gd['reward']:+.1f}", flush=True)
 
     # --- Aggregate over cities (unweighted city mean, house convention) ---
     n_e = int(cfg["n_evaders"])

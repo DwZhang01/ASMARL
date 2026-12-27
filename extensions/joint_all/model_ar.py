@@ -35,6 +35,8 @@ from extensions.joint_all.model import JointAllModel  # noqa: E402
 class JointAllARModel(JointAllModel):
     """Joint-all with sequential (autoregressive) action selection."""
 
+    act_accepts_with_value = True   # act(..., with_value=False) skips the critic
+
     def _actor_pass(
         self,
         x_ag: torch.Tensor,                  # (B, n_ag, d) pre-stack agent tokens
@@ -71,17 +73,22 @@ class JointAllARModel(JointAllModel):
         n_pursuers, agent_mask, neighbor_mask,
         given_actions: torch.Tensor | None,
         deterministic: bool = False,
+        with_value: bool = True,
     ):
         """Sequential decode. Returns (actions, log_probs, entropy, v_sum),
-        each pursuer-major flattened to (B*n_p,) like the parallel model."""
+        each pursuer-major flattened to (B*n_p,) like the parallel model.
+        ``with_value=False`` skips the critic pass and returns ``v_sum=None``
+        (deployment: the critic is a training-only component)."""
         B, n_ag, _ = agent_features.shape
         B_Np, A, _ = neighbor_features.shape
         dev = agent_features.device
 
         # Critic: parallel joint pass (inherited semantics; also used by get_value).
-        v_sum, _ = self._joint_forward(
-            agent_features, agent_ids, neighbor_features, neighbor_agent_ids,
-            n_pursuers, agent_mask, neighbor_mask)
+        v_sum = None
+        if with_value:
+            v_sum, _ = self._joint_forward(
+                agent_features, agent_ids, neighbor_features, neighbor_agent_ids,
+                n_pursuers, agent_mask, neighbor_mask)
 
         # Pre-stack agent tokens (same embedding as _joint_forward).
         x_ag = self.input_proj(agent_features)
@@ -137,10 +144,12 @@ class JointAllARModel(JointAllModel):
     # ---- PPO interface (same signatures as JointAllModel) ----
     def act(self, agent_features, agent_ids, neighbor_features, neighbor_agent_ids,
             n_pursuers, agent_mask=None, neighbor_mask=None, deterministic=False,
-            **kwargs):  # noqa: ARG002
+            with_value: bool = True, **kwargs):  # noqa: ARG002
+        """Sample (or argmax) a joint action; ``with_value=False`` skips the critic."""
         return self._sequential(
             agent_features, agent_ids, neighbor_features, neighbor_agent_ids,
-            n_pursuers, agent_mask, neighbor_mask, None, deterministic)
+            n_pursuers, agent_mask, neighbor_mask, None, deterministic,
+            with_value=with_value)
 
     def evaluate(self, agent_features, agent_ids, neighbor_features,
                  neighbor_agent_ids, actions, n_pursuers, agent_mask=None,

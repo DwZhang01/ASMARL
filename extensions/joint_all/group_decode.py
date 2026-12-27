@@ -13,9 +13,10 @@ Mechanics, per env and per step:
   1. Pursuers are greedily partitioned into units of at most k0 by graph
      distance (seed = lowest unassigned index, joined by its k0-1 nearest
      unassigned teammates).
-  2. Each unit decodes ONE native-shaped sequential pass: agent block =
+  2. Each unit decodes one trained-shape pass: agent block =
      [unit pursuers (window IDs 0..s-1)] ++ [the m0 evaders nearest to the
-     unit, uncaptured first (window IDs k0..k0+m0-1)]. Chosen-token chains
+     unit, uncaptured first (window IDs k0..k0+m0-1)]. The encoder-decoder uses
+     this block as memory for parallel decisions. For the joint actor, chains
      condition within the unit only (trained chain length), never across
      units, so units act as independent copies of the trained k0-pursuer
      coordination pattern.
@@ -35,6 +36,8 @@ from __future__ import annotations
 
 import numpy as np
 import torch
+
+from compare_strategies import policy_only_kwargs
 
 _CAPTURED_PENALTY = 1e9
 
@@ -76,7 +79,7 @@ def _plan_groups(dpp: np.ndarray, dpe: np.ndarray, captured: np.ndarray,
 
 
 class GroupDecodeModel:
-    """Wrap a trained joint model so big teams decode as trained-size units."""
+    """Wrap an AS-MAT actor so big teams decode as trained-size units."""
 
     history_window = 0
 
@@ -160,7 +163,8 @@ class GroupDecodeModel:
             a, lp, en, _ = self.model.act(
                 agent_features=af, agent_ids=ids, neighbor_features=nf,
                 neighbor_agent_ids=nai, n_pursuers=s, agent_mask=None,
-                neighbor_mask=nm, deterministic=deterministic)
+                neighbor_mask=nm, deterministic=deterministic,
+                **policy_only_kwargs(self.model))
 
             mem_idx = torch.as_tensor(np.asarray(bk["mem"]), device=dev)   # (G, s)
             out_a[env_of.unsqueeze(1), mem_idx] = a.view(G, s)

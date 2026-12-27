@@ -49,6 +49,7 @@ from extensions.puct_baseline.puct_pe import (
     PUCTConfig,
     PUCTPlanner,
     _apply_floor,
+    int_root_floor,
     _softmax,
 )
 
@@ -285,7 +286,7 @@ def _joint_topk(per_moves, per_prior, max_joint: int):
     for ms in per_moves:
         total *= len(ms)
     if total > max_joint:
-        kper = max(2, int(max_joint ** (1.0 / len(per_moves))))
+        kper = max(2, int_root_floor(max_joint, len(per_moves)))
         keep = [np.argsort(-pp)[:min(kper, len(pp))] for pp in per_prior]
         per_moves = [np.asarray(m)[i] for m, i in zip(per_moves, keep)]
         per_prior = [pp[i] / pp[i].sum() for pp, i in zip(per_prior, keep)]

@@ -284,7 +284,10 @@ def train_multigraph_loop(
     # restarted graph rotation from pool[0] and re-used ckpt_iter{N} names
     # (clobbering the prior run's checkpoints). Start from the restored iteration
     # and seed the round-robin pool index from it so rotation stays continuous.
-    start_iter = max(0, int(getattr(trainer, "iteration", 0)))
+    # A checkpoint stores the iteration that had just finished when it was
+    # saved, so a resumed run (global_step > 0) continues with the next one.
+    resumed = int(getattr(trainer, "global_step", 0)) > 0
+    start_iter = int(getattr(trainer, "iteration", 0)) + 1 if resumed else 0
     cur_pool_idx = (start_iter // swap_every) % len(pool)
     swap_env_to_graph(env, pool[cur_pool_idx])
     obs = env.reset()
@@ -321,7 +324,9 @@ def train_multigraph_loop(
         t_start = time.time()
 
         # ---- Graph swap (round-robin) ----
-        if iteration > 0 and iteration % swap_every == 0:
+        # The graph of start_iter is already loaded above, so a resumed run
+        # does not swap a second time on its first iteration.
+        if iteration > start_iter and iteration % swap_every == 0:
             cur_pool_idx = (cur_pool_idx + 1) % len(pool)
             swap_env_to_graph(env, pool[cur_pool_idx])
             obs = env.reset()  # fresh positions on the new graph
@@ -722,8 +727,7 @@ def main():
     # eval scripts (compare_strategies / visualize) crashed with KeyError on the
     # missing graph_type / n_nodes keys. Add a representative graph spec so a
     # checkpoint can be loaded and evaluated on one in-distribution random graph
-    # (a representative pool size + a training-pool seed). For the full held-out
-    # generalization sweep use eval_generalization.py, which reads the pool spec.
+    # (a representative pool size + a training-pool seed).
     os.makedirs(args.save_dir, exist_ok=True)
     cfg_snapshot = {
         **vars(args),

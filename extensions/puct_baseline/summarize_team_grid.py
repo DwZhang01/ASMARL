@@ -23,14 +23,20 @@ ROW_ORDER = (
     "Factorized Soft-SPD",
 )
 
+PROTOCOL_KEYS = (
+    "scale",
+    "cities",
+    "padded_action_width",
+    "batch_sizes",
+    "trajectory_seeds",
+    "warmup",
+    "steps",
+)
+
 
 def _fmt(value: float) -> str:
-    """Format one latency in milliseconds with a size-dependent precision."""
-    if value >= 100:
-        return f"{value:.0f}"
-    if value >= 10:
-        return f"{value:.1f}"
-    return f"{value:.2f}"
+    """Format one latency with the one-decimal precision used in the paper."""
+    return f"{value:.1f}"
 
 
 def _load(paths: list[str]) -> tuple[dict, list[dict]]:
@@ -40,7 +46,18 @@ def _load(paths: list[str]) -> tuple[dict, list[dict]]:
     for path in paths:
         with open(path) as handle:
             blob = json.load(handle)
-        protocols.append(blob["protocol"])
+        protocol = blob["protocol"]
+        if protocols:
+            mismatched = [
+                key for key in PROTOCOL_KEYS
+                if protocol.get(key) != protocols[0].get(key)
+            ]
+            if mismatched:
+                raise SystemExit(
+                    f"incompatible grid protocol in {path}: "
+                    f"{', '.join(mismatched)}"
+                )
+        protocols.append(protocol)
         for regime, comps in blob["results"].items():
             for comp, rows in comps.items():
                 merged.setdefault(regime, {}).setdefault(comp, {}).update(rows)
@@ -52,14 +69,24 @@ def main() -> None:
     parser.add_argument(
         "--json", nargs="+",
         default=[os.path.join(RES, "team_latency_grid_gpu.json"),
-                 os.path.join(RES, "team_latency_grid_cpu.json")])
+                 os.path.join(RES, "team_latency_grid_ref.json")])
     parser.add_argument("--regime", default="batch1")
     parser.add_argument("--latex", action="store_true")
     args = parser.parse_args()
 
-    results, protocols = _load([p for p in args.json if os.path.exists(p)])
-    if not results:
-        raise SystemExit("no grid JSON found")
+    missing = [path for path in args.json if not os.path.exists(path)]
+    if missing:
+        raise SystemExit(f"grid JSON not found: {', '.join(missing)}")
+    results, protocols = _load(args.json)
+    if args.regime not in results:
+        raise SystemExit(f"regime not found: {args.regime}")
+    for comp, rows in results[args.regime].items():
+        missing_rows = [row for row in ROW_ORDER if row not in rows]
+        if missing_rows:
+            raise SystemExit(
+                f"{args.regime}/{comp} missing rows: "
+                f"{', '.join(missing_rows)}"
+            )
     for protocol in protocols:
         cities = protocol["cities"]
         sizes = [c["n_nodes"] for c in cities]

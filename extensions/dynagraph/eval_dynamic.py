@@ -7,13 +7,13 @@ grid of edge-blinking settings. No core code is touched; no retraining is
 needed (the policy only ever sees distance features and the current neighbor
 set, both recomputed per snapshot).
 
-Baselines: the standard eval's Greedy / Hungarian precompute a static
-shortest-path table per city, which would send them down closed roads here.
-This driver uses dynamics-aware ports that read the CURRENT snapshot
-distances (``env.all_pairs_dist``) every step: target selection is identical
-(nearest evader / Hungarian assignment on current distances) and the move is
-the valid action slot minimizing current distance to the target, which
-coincides with the shortest-path step on a static graph.
+Baselines: the standard eval's Greedy precomputes a static shortest-path
+table per city, which would send it down closed roads here. This driver uses
+a dynamics-aware port that reads the CURRENT snapshot distances
+(``env.all_pairs_dist``) every step: target selection is identical (nearest
+evader on current distances) and the move is the valid action slot minimizing
+current distance to the target, which coincides with the shortest-path step
+on a static graph.
 
 Fairness: every strategy plays the same information set (current graph, true
 evader positions) and, per (city, setting), the same spawn sequence AND the
@@ -27,7 +27,7 @@ Usage (from repo root):
     python -m extensions.dynagraph.eval_dynamic \\
         --ckpt_dir checkpoints/osm_asmat_agentdist_s0 \\
         --settings 0:1,0.05:8,0.1:8,0.2:8,0.3:8 \\
-        --strategies model,hungarian,greedy \\
+        --strategies model,greedy \\
         --n_episodes 16 --device cuda:0
 """
 
@@ -119,51 +119,6 @@ def make_dyn_greedy_strategy(env, fallback: str = "wait"):
         any_active = (~env.captured).any(dim=-1, keepdim=True)
         tgt = torch.where(any_active, tgt, p_pos)
         return _toward_targets(env, tgt, fallback)
-    return strategy
-
-
-def make_dyn_hungarian_strategy(env, fallback: str = "wait"):
-    """Hungarian assignment on current snapshot distances, then one step
-    toward the assigned evader (mirrors compare_strategies' Hungarian)."""
-    from scipy.optimize import linear_sum_assignment
-
-    n_p = env.n_pursuers
-    cache = {"rebinds": -1, "dist": None}
-
-    def dist_cpu() -> np.ndarray:
-        if cache["rebinds"] != env.dyn_rebinds or cache["dist"] is None:
-            cache["dist"] = _info_dist(env).cpu().numpy()
-            cache["rebinds"] = env.dyn_rebinds
-        return cache["dist"]
-
-    def strategy(_obs):
-        dmat = dist_cpu()
-        p_np = env.pursuer_pos.cpu().numpy()
-        e_np = env.obs_evader_pos.cpu().numpy()
-        cap_np = env.captured.cpu().numpy()
-        B = p_np.shape[0]
-        targets_np = np.empty((B, n_p), dtype=np.int64)
-        for b in range(B):
-            p, e, c = p_np[b], e_np[b], cap_np[b]
-            active = np.where(~c)[0]
-            if len(active) == 0:
-                targets_np[b] = p
-                continue
-            cost = dmat[np.ix_(p, e[active])].astype(np.float32)
-            if cost.shape[1] < n_p:
-                reps = int(np.ceil(n_p / cost.shape[1]))
-                row, col = linear_sum_assignment(
-                    np.tile(cost, (1, reps))[:, :n_p])
-                col = col % len(active)
-            else:
-                row, col = linear_sum_assignment(cost)
-            assigned = np.full(n_p, -1, dtype=np.int64)
-            for r, ci in zip(row, col):
-                assigned[r] = e[active[ci]]
-            targets_np[b] = np.where(assigned >= 0, assigned, p)
-        targets = torch.from_numpy(targets_np).to(env.device)
-        return _toward_targets(env, targets, fallback)
-
     return strategy
 
 
@@ -261,8 +216,6 @@ def make_strategy(name: str, env, model, fallback: str = "wait"):
             return make_gnn_strategy(
                 env, model, strip_anchor=model._dyn_strip_anchor), True
         return make_model_strategy(env, model), True
-    if name == "hungarian":
-        return make_dyn_hungarian_strategy(env, fallback), False
     if name == "greedy":
         return make_dyn_greedy_strategy(env, fallback), False
     if name == "random":
@@ -358,11 +311,13 @@ def main():
                    help="heuristics when the target is unreachable on the "
                         "information-set map: wait in place (default) or "
                         "re-plan on the offline base map")
-    p.add_argument("--strategies", default="model,hungarian,greedy")
+    p.add_argument("--strategies", default="model,greedy")
     p.add_argument("--n_episodes", type=int, default=16)
     p.add_argument("--n_pursuers", type=int, default=0, help="0 = from config")
     p.add_argument("--n_evaders", type=int, default=0, help="0 = from config")
     p.add_argument("--max_cities", type=int, default=0, help="0 = all")
+    p.add_argument("--city_slice", default="",
+                   help="a:b, evaluate cities[a:b] (seeds use the global city index)")
     p.add_argument("--eval_seed", type=int, default=12345)
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--out", default=None)
@@ -395,6 +350,13 @@ def main():
         cities.append((name, adj))
     if args.max_cities > 0:
         cities = cities[: args.max_cities]
+    # --city_slice a:b evaluates cities[a:b]. The spawn and closure seeds keep the
+    # global city index, so a shard plays the same starts and graph trajectories
+    # as the corresponding cities of a full run (policy sampling is not reseeded).
+    offset = 0
+    if args.city_slice:
+        a, b = (int(x) for x in args.city_slice.split(":"))
+        cities, offset = cities[a:b], a
 
     print(f"[eval_dynamic] ckpt={args.ckpt_dir} split={args.split} "
           f"cities={len(cities)} settings={[setting_key(s, args) for s in settings]} "
@@ -440,8 +402,8 @@ def main():
             t_city = time.time()
             env = build_city_env(
                 adj, cfg_probe, args, setting,
-                seed=args.eval_seed + gi,
-                dyn_seed=args.eval_seed + 100_000 + gi,
+                seed=args.eval_seed + offset + gi,
+                dyn_seed=args.eval_seed + 100_000 + offset + gi,
             )
             if model is None and "model" in strategies:
                 model = load_model(args.ckpt_dir, env, args.device)
@@ -450,8 +412,8 @@ def main():
                     f"{skey}|{strat}", {"per_city": {}, "done": False})
                 # Matched comparison: same spawns AND same graph trajectory
                 # for every strategy on this (city, setting).
-                env._rng.manual_seed(args.eval_seed + gi)
-                env._dyn_rng.manual_seed(args.eval_seed + 100_000 + gi)
+                env._rng.manual_seed(args.eval_seed + offset + gi)
+                env._dyn_rng.manual_seed(args.eval_seed + 100_000 + offset + gi)
                 rebinds0 = env.dyn_rebinds
                 fn, needs_obs = make_strategy(
                     strat, env, model, args.unreachable_fallback)

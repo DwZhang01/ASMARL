@@ -1,83 +1,60 @@
-# Paper artifacts
+# Download guide
 
-The `paper-artifacts-v2` GitHub release contains the adopted headline model
-weights, the anchor-feature AS-GNN configuration-study weights, and a
-convenience archive of the final-test OSM graphs. Large, regenerable tensor
-caches are deliberately excluded. The v1 release remains available as an
-immutable record of the original 15-checkpoint bundle.
+[Paper artifacts v3](https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v3) contains 536 final checkpoints and the evaluation records for the revised paper. All eight archives and three CSVs together occupy 4.66 GiB. Most users need only one or two archives. The [model card](CHECKPOINT_MODEL_CARD.md) and [paper guide](REVISION_PROVENANCE.md) identify the files for each experiment.
 
-## Release assets
+| Download | Size | Contents |
+|---|---:|---|
+| [Main](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/asmarl-v3-checkpoints-main.tar.gz) | 127 MiB | 30 models covering both training opponents, three instances and all five seeds |
+| [Results](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/asmarl-v3-results.tar.gz) | 44 MiB | Episode records, table generators, timing records, trajectories and experiment scripts |
+| [OSM maps](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/asmarl-osm-v3.tar.gz) | 16.3 MiB | 544 benchmark graphs and two metropolitan graphs, grouped by split and scale |
+| [Variants](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/asmarl-v3-checkpoints-variants.tar.gz) | 316 MiB | 71 other AS-MARL runs including adaptation, features and escape vertices |
+| [Baselines](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/asmarl-v3-checkpoints-baselines.tar.gz) | 1,385 MiB | 120 baseline, paired action-scoring, sequential assignment and control runs |
+| [Evaders](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/asmarl-v3-checkpoints-evaders.tar.gz) | 487 MiB | 65 learned evader runs |
+| [Tuning](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/asmarl-v3-checkpoints-tuning.tar.gz) | 1,610 MiB | 104 hyperparameter search runs |
+| [Earlier models](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/asmarl-v3-checkpoints-earlier.tar.gz) | 785 MiB | 146 earlier runs including the feature and component studies |
 
-| Asset | Contents | Extract at |
-|---|---|---|
-| `asmarl-paper-checkpoints-v2.tar.gz` | Five seeds each of three relative-feature headline models plus anchor-feature AS-GNN | repository root |
-| `asmarl-osm-finaltest-v2.tar.gz` | Small, Medium, and Large final-test manifests and adjacency JSON files | repository root |
-| `SHA256SUMS` | SHA-256 digests for both archives | download directory |
+Browse the [weight index](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/CHECKPOINT_INDEX.csv), [map index](../experiments/real_networks/OSM_INDEX.csv), [551 rows from six tables](https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3/PAPER_TABLES.csv) or [SHA-256 list](SHA256SUMS) before downloading. The weight index maps a directory to the corresponding `asmarl-v3-checkpoints-<archive>.tar.gz`. Some diagnostic runs are referenced by records but have no separate row in the paper. The index lists the files available for each run. Intermediate snapshots, rolling saves and distance caches are excluded.
 
-The graph archive duplicates data committed under
-`experiments/real_networks/dataset_finaltest/`; it exists so the evaluation
-corpus can also be downloaded as a single file. It does not contain
-`pool_test_L50.pt` or any other all-pairs-distance cache. Each scale contains
-exactly the 64 graphs named by its paper manifest; any unlisted gallery or
-probe JSON left in a working tree is excluded.
+## Verify and extract
 
-## Download and verify
+Use a clean checkout of the [v3 tag](https://github.com/DwZhang01/ASMARL/tree/paper-artifacts-v3). Extraction writes the original experiment paths and can overwrite local changes. The following Linux commands download and verify the main models and evaluation records. Add other archive names to the loop as needed.
 
 ```bash
-base=https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v2
-curl -L -O "$base/asmarl-paper-checkpoints-v2.tar.gz"
-curl -L -O "$base/asmarl-osm-finaltest-v2.tar.gz"  # optional convenience copy
-curl -L -O "$base/SHA256SUMS"
-sha256sum --check SHA256SUMS
+set -e
+base=https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3
+for f in asmarl-v3-checkpoints-main.tar.gz asmarl-v3-results.tar.gz; do
+  curl -fL --retry 3 -o "$f" "$base/$f"
+  grep -F "  $f" docs/SHA256SUMS | sha256sum --check -
+  tar -xzf "$f"
+done
+for m in ARTIFACT_INFO/v3-*/MANIFEST.sha256; do
+  sha256sum --quiet --check "$m"
+done
 ```
 
-Extract the checkpoint archive from the ASMARL repository root:
+To fetch every attachment, run the following commands in a fresh checkout. Allow about 11 GiB for downloads and extracted contents, plus room for any distance caches.
 
 ```bash
-tar -xzf asmarl-paper-checkpoints-v2.tar.gz
+set -e
+base=https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3
+while read -r digest file; do
+  curl -fL --retry 3 -o "$file" "$base/$file"
+done < docs/SHA256SUMS
+sha256sum --check docs/SHA256SUMS
+for f in asmarl-v3-*.tar.gz asmarl-osm-v3.tar.gz; do tar -xzf "$f"; done
+for m in ARTIFACT_INFO/v3-*/MANIFEST.sha256; do sha256sum --quiet --check "$m"; done
+(cd osm && sha256sum --quiet --check MANIFEST.sha256)
+python -I tools/verify_checkpoints.py .
+python tools/summarize_paper.py --table all > recomputed.csv
+cmp PAPER_TABLES.csv recomputed.csv
 ```
 
-This creates:
+The verifier checks each weight digest, loads the checkpoint on CPU with `weights_only=True` and confirms that it contains tensors. Load checkpoints only from trusted sources. The [OSM archive](../experiments/real_networks/dataset/README.md) creates a separate `osm/` tree for convenient reuse. The evaluators read the identical JSON files already in the repository.
 
-```text
-checkpoints/
-├── osm_aiayn_rel_noid_s{0,1,3,42,99}/
-├── osm_jointall_ar_sepcrit_noid_s{0,1,3,42,99}/
-├── osm_gnn_af_sepcrit_mb2048_s{0,1,3,42,99}/
-└── osm_gnn_sepcrit_mb2048_s{0,1,3,42,99}/
-```
+## Packaging and earlier releases
 
-Each directory contains exactly `config.json` and `ckpt_final.pt`. The
-internal `ARTIFACT_INFO/checkpoints/MANIFEST.sha256` file verifies every file
-after extraction. The graph archive has an analogous internal manifest.
+[package_revision_artifacts.py](../tools/package_revision_artifacts.py) builds the model and record archives from a completed experiment tree. It selects runs by checkpoint references, removes machine-specific paths and device identifiers, and writes normalized archives with per-file manifests. [package_osm.py](../tools/package_osm.py) verifies and packages graphs from this checkout. The checksum list in this repository covers the archives and CSVs together.
 
-## Rebuild the release archives
+The original [v1](https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v1) and [v2](https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v2) releases, their [packager](../tools/package_paper_artifacts.py), and [additional metropolitan graphs](https://github.com/DwZhang01/ASMARL/releases/tag/data-mega-v1) remain available. Older evaluation settings and table numbers differ. The v2 checkpoint bundle contains the earlier distance-normalized attention models.
 
-The packager uses only the Python standard library. Point `--checkpoint-root`
-at a directory containing the private training outputs:
-
-```bash
-python tools/package_paper_artifacts.py \
-  --repo-root . \
-  --checkpoint-root /path/to/training-repo/checkpoints \
-  --output-dir /path/to/release/paper-artifacts-v2 \
-  --version v2
-```
-
-It validates all three graph manifests and all 20 `(configuration, seed)`
-checkpoint combinations, including each configuration's feature frame and
-critic sharing mode, before writing deterministic gzip-compressed tar archives.
-Running the command twice over identical inputs produces identical SHA-256
-digests.
-
-## Licensing and attribution
-
-- Source code and released checkpoint files use the repository's MIT License.
-- The OSM-derived graph database is distributed separately under ODbL 1.0;
-  see [`OSM_DATA_LICENSE.md`](OSM_DATA_LICENSE.md).
-- The checkpoint model card attributes OpenStreetMap as the training-data
-  source, following OSM Foundation guidance for machine-learning models; see
-  [`CHECKPOINT_MODEL_CARD.md`](CHECKPOINT_MODEL_CARD.md).
-
-Verify hashes before loading checkpoint files. As with any serialized PyTorch
-artifact, only load files obtained from a trusted release.
+The [current license](../LICENSE) covers new author contributions. Existing [MIT](../LICENSE-MIT) permissions continue for previously released material. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](OSM_DATA_LICENSE.md).

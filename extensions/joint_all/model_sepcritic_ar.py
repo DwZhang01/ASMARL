@@ -42,13 +42,15 @@ class JointAllARSepCriticModel(JointAllARModel):
     def __init__(self, d_anchor: int, d_model: int = 128, n_heads: int = 4,
                  n_layers: int = 3, d_ff: int | None = None, dropout: float = 0.0,
                  max_agents: int = 128, agent_dist_features: bool = False,
-                 zero_occupant_id: bool = False, zero_agent_id: bool = False):
+                 zero_occupant_id: bool = False, zero_agent_id: bool = False,
+                 score_head: str = "mlp"):
         super().__init__(d_anchor=d_anchor, d_model=d_model, n_heads=n_heads,
                          n_layers=n_layers, d_ff=d_ff, dropout=dropout,
                          max_agents=max_agents,
                          agent_dist_features=agent_dist_features,
                          zero_occupant_id=zero_occupant_id,
-                         zero_agent_id=zero_agent_id)
+                         zero_agent_id=zero_agent_id,
+                         score_head=score_head)
         d_in = d_anchor + (8 if agent_dist_features else 4)
         self.critic_proj = nn.Linear(d_in, d_model)
         self.critic_layers = nn.ModuleList(

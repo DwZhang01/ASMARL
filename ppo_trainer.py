@@ -657,8 +657,18 @@ class PPOTrainer:
             "fps": [],
         }
 
+        if int(getattr(self.model, "history_window", 0)) > 0:
+            raise NotImplementedError(
+                "history_window > 0 needs the history roller of "
+                "train_multigraph.train_multigraph_loop; PPOTrainer.train does "
+                "not inject agent_feat_history.")
+
         obs = self.env.reset()
 
+        # Single-graph runs always train cfg.n_iterations from iteration 0; a
+        # run restored with load_checkpoint is a fine-tune on top of it (see
+        # train.py --resume). Multi-graph runs continue instead
+        # (train_multigraph_loop).
         for iteration in range(cfg.n_iterations):
             self.iteration = iteration
             t_start = time.time()

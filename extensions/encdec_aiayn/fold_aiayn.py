@@ -51,7 +51,9 @@ from extensions.agent_dist_only.env_wrap import make_anchor_free  # noqa: E402
 from extensions.encdec_aiayn.model import build_aiayn_from_config  # noqa: E402
 
 FRESH_DIR = os.path.join(REPO, "experiments/real_networks/dataset_finaltest/large")
-FT_CACHE = "/data/zdw/ft_cache/large_pool_test_L50.pt"
+FT_CACHE = os.path.join(os.environ.get(
+    "ASMARL_FT_CACHE", os.path.join(os.path.dirname(FRESH_DIR), ".cache")),
+    "large_pool_test_L50.pt")
 OUT_DIR = os.path.join(REPO, "extensions/encdec_aiayn/results_ft")
 
 DEVICE = torch.device("cuda")

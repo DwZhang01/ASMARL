@@ -22,7 +22,7 @@ import sys
 import numpy as np
 import torch
 
-REPO = "/home/zdw/codefiles/marl/gpe_mat"
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 sys.path.insert(0, REPO)
 os.chdir(REPO)
 
@@ -31,12 +31,11 @@ from experiments.arch_compare_500 import common  # noqa: E402
 from experiments.arch_compare_500.eval_arch import (  # noqa: E402
     build_eval_env, load_model_and_config)
 from experiments.real_networks.osm_traintest import osm_pool  # noqa: E402
+from experiments.real_networks.osm_traintest.ftq import OUT as OUT_DIR, PC  # noqa: E402
 from experiments.real_networks.osm_traintest.eval_osm import pad_entries_to_k  # noqa: E402
 
 FRESH_SMALL = os.path.join(REPO, "experiments/real_networks/dataset_finaltest/small")
-CACHE = "/data/zdw/ft_cache/small_pool_test_L50.pt"
-OUT_DIR = ("/tmp/claude-1007/-home-zdw-codefiles-marl-gpe-mat/"
-           "75622615-8a75-4f06-867d-219595437491/scratchpad/finaltest")
+CACHE = f"{PC}/small_pool_test_L50.pt"
 DEVICE = torch.device("cuda")
 N_EPISODES = 16
 RNG_BASE = 12345
@@ -121,6 +120,7 @@ def main():
     for s in seeds:
         ckpt = f"checkpoints/osm_asmat_agentdist_s{s}"
         out = args.out or os.path.join(OUT_DIR, f"idfold_s{s}.json")
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         res = {}
         if os.path.exists(out):
             with open(out) as f:

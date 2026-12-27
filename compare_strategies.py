@@ -1,5 +1,5 @@
 """
-Batched strategy comparison: Trained vs Greedy (SPD) vs Hungarian vs Random.
+Batched strategy comparison: Trained vs Greedy (SPD) vs Random.
 
 Runs many episodes in parallel through ``VecGraphPursuitEvasionEnv`` using the
 same graph and matched initial positions across strategies. Reports mean/std of
@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from collections import deque
 from typing import Callable
 
 import numpy as np
@@ -40,8 +39,7 @@ def find_checkpoint(ckpt_dir: str, ckpt: str | None = None) -> str:
     Prefers ``ckpt_final.pt`` (the fully-trained weights, saved after the last
     iteration), else the highest-numbered ``*.pt``. The old behaviour picked the
     largest ``ckpt_iter*`` and IGNORED ckpt_final, so the default evaluation
-    used weights up to one save_interval older than the run's end — and
-    disagreed with eval_generalization's discovery on the same directory.
+    used weights up to one save_interval older than the run's end.
     """
     if ckpt is not None:
         return ckpt
@@ -215,142 +213,54 @@ def make_greedy_strategy(env: VecGraphPursuitEvasionEnv,
 
 def make_hungarian_strategy(env: VecGraphPursuitEvasionEnv,
                             dist_mat: torch.Tensor, next_step_mat: torch.Tensor):
-    """
-    Optimal pursuer→evader assignment via Hungarian (per env), then shortest
-    path toward the assigned evader. Assignment rebuilt every step because
-    captured mask / positions change.
-    """
-    from scipy.optimize import linear_sum_assignment
+    """Optimal pursuer-to-evader assignment, then a shortest-path step.
 
-    dist_mat_cpu = dist_mat.cpu().numpy()
-    next_step_mat = next_step_mat.to(env.device)
-    UNREACH = env.n_nodes
-    BIG = UNREACH + 1
-    n_p = env.n_pursuers
-    n_e = env.n_evaders
-
-    def strategy(_obs):
-        p_pos_np = env.pursuer_pos.cpu().numpy()              # (B, n_p)
-        e_pos_np = env.obs_evader_pos.cpu().numpy()           # (B, n_e) belief under limited sensing
-        cap_np = env.captured.cpu().numpy()                   # (B, n_e)
-
-        B = p_pos_np.shape[0]
-        targets_np = np.empty((B, n_p), dtype=np.int64)
-
-        for b in range(B):
-            p = p_pos_np[b]; e = e_pos_np[b]; c = cap_np[b]
-            active_idx = np.where(~c)[0]
-            if len(active_idx) == 0:
-                targets_np[b] = p  # all captured → stay
-                continue
-            # Build cost (n_p × n_active_e), pad to square if needed
-            cost = dist_mat_cpu[np.ix_(p, e[active_idx])].astype(np.float32)
-            if cost.shape[1] < n_p:
-                # More pursuers than active evaders: tile columns
-                reps = int(np.ceil(n_p / cost.shape[1]))
-                cost_padded = np.tile(cost, (1, reps))[:, :n_p]
-                row, col = linear_sum_assignment(cost_padded)
-                # Map back to actual evader index (modulo)
-                col_mod = col % len(active_idx)
-            else:
-                row, col = linear_sum_assignment(cost)
-                col_mod = col
-
-            assigned_targets = np.full(n_p, -1, dtype=np.int64)
-            # rows from linear_sum_assignment are always < n_p (cost has n_p rows)
-            for r, c_idx in zip(row, col_mod):
-                assigned_targets[r] = e[active_idx[c_idx]]
-            # Unassigned pursuers stay put
-            assigned_targets = np.where(assigned_targets >= 0, assigned_targets, p)
-            targets_np[b] = assigned_targets
-
-        targets = torch.from_numpy(targets_np).to(env.device)
-        p_pos = env.pursuer_pos
-        target_next = next_step_mat[p_pos, targets]
-        return _targets_to_actions(env, target_next)
-
-    return strategy
-
-
-def make_surround_strategy(env: VecGraphPursuitEvasionEnv,
-                           dist_mat: torch.Tensor, next_step_mat: torch.Tensor,
-                           n_slots: int = 2):
-    """Cooperative *surround* heuristic (fair: uses only the shortest-path oracle
-    that Hungarian/Greedy already have).
-
-    One-to-one Hungarian commits a single pursuer per evader, which on a
-    triangle-free 2-core can only chase a fleeing target from behind and never
-    corners it (Prop. 1). Surround instead may commit SEVERAL pursuers to one
-    evader, sending them to that evader's best *escape vertices* -- its closed
-    neighborhood ranked by distance to the nearest pursuer, the very quantity a
-    Flee evader maximizes -- so the exits are sealed rather than chased. This is
-    the cooperative-encirclement bar the learned policy must beat.
-
-    Phase 1: min-cost match one pursuer to each active evader's #1 escape vertex.
-    Phase 2: min-cost match any remaining pursuers to the remaining (secondary)
-             escape vertices; encirclement emerges here when pursuers outnumber
-             the active evaders (e.g. the endgame of clearing the last evader).
+    Recompute the assignment for the active evaders at each step. For
+    compatibility with the original baseline, repeat columns in evader
+    order when there are fewer active evaders than pursuers.
     """
     from scipy.optimize import linear_sum_assignment
 
     dist_cpu = dist_mat.cpu().numpy()
     next_step_mat = next_step_mat.to(env.device)
     n_p = env.n_pursuers
-    # Closed-neighborhood node ids per vertex (static for this graph).
-    adj_cpu = env.padded_adj.cpu().numpy()
-    vmask_cpu = env.valid_mask.cpu().numpy()
-    nbr_of = [adj_cpu[v][vmask_cpu[v]] for v in range(adj_cpu.shape[0])]
 
-    def strategy(_obs):
-        p = env.pursuer_pos.cpu().numpy()                     # (B, n_p)
-        e = env.obs_evader_pos.cpu().numpy()                  # (B, n_e) belief under limited sensing
-        cap = env.captured.cpu().numpy()                      # (B, n_e)
-        B = p.shape[0]
-        targets = np.empty((B, n_p), dtype=np.int64)
-
-        for b in range(B):
-            pb = p[b]
+    def strategy(obs):
+        del obs  # plans from the env state, like the other heuristics
+        p_pos = env.pursuer_pos.cpu().numpy()
+        e_pos = env.obs_evader_pos.cpu().numpy()
+        cap = env.captured.cpu().numpy()
+        targets = np.empty_like(p_pos)
+        for b in range(p_pos.shape[0]):
+            p, e = p_pos[b], e_pos[b]
             active = np.where(~cap[b])[0]
             if len(active) == 0:
-                targets[b] = pb                               # all captured -> stay
+                targets[b] = p
                 continue
-
-            # Escape slots: per active evader, its closed neighborhood ranked by
-            # distance to the nearest pursuer (best escape direction first).
-            slot_v, slot_rank = [], []
-            for ei in active:
-                nbrs = nbr_of[e[b, ei]]
-                d_to_p = dist_cpu[nbrs][:, pb].min(axis=1)
-                for r, oi in enumerate(np.argsort(-d_to_p)[:n_slots]):
-                    slot_v.append(int(nbrs[oi])); slot_rank.append(r)
-            slot_v = np.asarray(slot_v); slot_rank = np.asarray(slot_rank)
-
-            cost = dist_cpu[np.ix_(pb, slot_v)].astype(np.float32)   # (n_p, S)
-            assigned = np.full(n_p, -1, dtype=np.int64)
-            free = np.ones(n_p, dtype=bool)
-            phases = [[0]]
-            if (slot_rank > 0).any():
-                phases.append(sorted(set(slot_rank.tolist()) - {0}))
-            for ranks in phases:
-                sidx = np.where(np.isin(slot_rank, ranks))[0]
-                fp = np.where(free)[0]
-                if len(sidx) == 0 or len(fp) == 0:
-                    continue
-                row, col = linear_sum_assignment(cost[np.ix_(fp, sidx)])
-                for r_, c_ in zip(row, col):
-                    assigned[fp[r_]] = slot_v[sidx[c_]]
-                    free[fp[r_]] = False
-            # Any pursuer still free heads to its nearest active evader's cell.
-            for pi in np.where(free)[0]:
-                di = dist_cpu[pb[pi], e[b, active]]
-                assigned[pi] = e[b, active[int(di.argmin())]]
-            targets[b] = assigned
-
-        targets_t = torch.from_numpy(targets).to(env.device)
-        target_next = next_step_mat[env.pursuer_pos, targets_t]
-        return _targets_to_actions(env, target_next)
+            cost = dist_cpu[np.ix_(p, e[active])].astype(np.float32)
+            if cost.shape[1] < n_p:
+                reps = int(np.ceil(n_p / cost.shape[1]))
+                row, col = linear_sum_assignment(np.tile(cost, (1, reps))[:, :n_p])
+                col = col % len(active)
+            else:
+                row, col = linear_sum_assignment(cost)
+            tgt = p.copy()
+            for r, c in zip(row, col):
+                tgt[r] = e[active[c]]
+            targets[b] = tgt
+        t = torch.from_numpy(targets).to(env.device)
+        return _targets_to_actions(env, next_step_mat[env.pursuer_pos, t])
 
     return strategy
+
+
+def policy_only_kwargs(model) -> dict:
+    """Keyword arguments that make ``model.act`` skip a separate critic.
+
+    Deployment only needs the actor; models with a separate critic trunk
+    (joint, AS-GNN) accept ``with_value=False``. Others get no extra kwargs.
+    """
+    return {"with_value": False} if getattr(model, "act_accepts_with_value", False) else {}
 
 
 def make_model_strategy(env: VecGraphPursuitEvasionEnv, model: MATScore,
@@ -360,7 +270,8 @@ def make_model_strategy(env: VecGraphPursuitEvasionEnv, model: MATScore,
 
     def wrap(obs):
         with torch.no_grad():
-            actions, _, _, _ = model.act(**obs, deterministic=deterministic)
+            actions, _, _, _ = model.act(**obs, deterministic=deterministic,
+                                         **policy_only_kwargs(model))
         return actions
 
     return wrap  # this one takes obs directly (env gives it each step)
@@ -433,8 +344,6 @@ def main():
     p.add_argument("--n_episodes", type=int, default=200)
     p.add_argument("--evader_strategies", nargs="+",
                    default=["flee", "random", "stationary"])
-    p.add_argument("--skip_hungarian", action="store_true",
-                   help="Skip Hungarian (slower due to scipy per-env loop)")
     p.add_argument("--eval_seed", type=int, default=1000,
                    help="Seed for initial positions (fair comparison)")
     p.add_argument("--device", default="cpu",
@@ -503,7 +412,7 @@ def main():
             f"at least that many nodes. Use a larger --override_n_nodes."
         )
 
-    # Pick the checkpoint: ckpt_final preferred (same rule as eval_generalization)
+    # Pick the checkpoint: ckpt_final preferred
     ckpt_path = find_checkpoint(args.ckpt_dir, args.ckpt)
 
     print(f"Config: {cfg['graph_type']}({cfg['n_nodes']}, p={cfg['edge_prob']}), "
@@ -575,8 +484,6 @@ def main():
             "Greedy (SPD)": (make_greedy_strategy(env, dist_mat, next_step_mat), False),
             "Random": (make_random_strategy(env), False),
         }
-        if not args.skip_hungarian:
-            strategies["Hungarian"] = (make_hungarian_strategy(env, dist_mat, next_step_mat), False)
 
         for name, (fn, needs_obs) in strategies.items():
             # Re-seed env so all strategies start from the same initial positions.

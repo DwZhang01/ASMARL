@@ -54,7 +54,6 @@ from compare_strategies import (  # noqa: E402
     _targets_to_actions,
     make_random_strategy,
     make_greedy_strategy,
-    make_hungarian_strategy,
     make_model_strategy,
 )
 from exit_env import ExitVecGraphPursuitEvasionEnv  # noqa: E402
@@ -195,7 +194,6 @@ def parse_args():
     p.add_argument("--eval_seed", type=int, default=1000)
     p.add_argument("--device", default="cpu")
     p.add_argument("--evader_strategies", nargs="+", default=["exit_flee"])
-    p.add_argument("--skip_hungarian", action="store_true")
     p.add_argument("--out_json", default=None,
                    help="Optional results JSON path.")
 
@@ -318,9 +316,6 @@ def main():
                                                         deterministic=False)
         strategies["Greedy (SPD)"] = exit_aware(
             env, make_greedy_strategy(env, dist_mat, next_step_mat))
-        if not args.skip_hungarian:
-            strategies["Hungarian"] = exit_aware(
-                env, make_hungarian_strategy(env, dist_mat, next_step_mat))
         strategies["ExitGuard"] = make_exit_guard_strategy(
             env, dist_mat, next_step_mat)
         strategies["Random"] = make_random_strategy(env)

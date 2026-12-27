@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "Please credit AS-MARL and cite the paper when using these materials."
+title: "AS-MARL"
+type: software
+version: "3"
+repository-code: "https://github.com/DwZhang01/ASMARL"
+authors: &authors
+  - family-names: Zhang
+    given-names: Dongwei
+  - family-names: Wang
+    given-names: Wei
+  - family-names: Jiang
+    given-names: Hongyi
+  - family-names: Tan
+    given-names: Shaolin
+preferred-citation:
+  type: unpublished
+  title: "Action-Scoring Multi-Agent Reinforcement Learning for Pursuit-Evasion on Graphs"
+  authors: *authors
+  year: 2026
+  notes: "Submitted for publication"
+  url: "https://github.com/DwZhang01/ASMARL"

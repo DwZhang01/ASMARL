@@ -1,31 +1,20 @@
 # OpenStreetMap data license and attribution
 
-The road-network graph files under `experiments/real_networks/dataset/`,
-`dataset_large/`, `dataset_huge/`, and `dataset_finaltest/` are derived from
-OpenStreetMap data.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-**Attribution:** © OpenStreetMap contributors.
+The road graphs, coordinates, manifests and graph index provided with AS-MARL
+are derived from OpenStreetMap and distributed under the
+[Open Data Commons Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
+(ODbL). This includes the OSM data under `experiments/real_networks/` and
+the `asmarl-osm-v3.tar.gz` database. The repository's software license does
+not govern these data.
 
-OpenStreetMap data are available under the Open Data Commons Open Database
-License 1.0 (ODbL):
+The extraction pipeline processes drivable roads with OSMnx, including PBF
+extracts from [Geofabrik](https://download.geofabrik.de/). It projects the
+networks to metric coordinates, merges nearby intersections, removes loops
+and parallel edges, and keeps the largest connected component. The graph
+files retain their original extraction metadata where available.
 
-- https://www.openstreetmap.org/copyright
-- https://opendatacommons.org/licenses/odbl/1-0/
-
-The adjacency JSON files, coordinates, manifests, and other database-like
-derivatives in the OSM artifact are distributed under ODbL 1.0 terms. The MIT
-License at the repository root applies to the software and checkpoint
-artifacts, not to this OSM-derived database.
-
-## Processing provenance
-
-The graphs were fetched with OSMnx using drive networks around documented city
-centers, projected to local metric coordinates, consolidated at nearby
-intersections, converted to undirected simple graphs, reduced to their largest
-connected components, and relabelled to contiguous integer vertex IDs. Each
-JSON file stores its extraction parameters and fetch date; each scale directory
-also includes a `manifest.csv` with graph statistics and split metadata.
-
-For detailed construction and split information, see
-`experiments/real_networks/dataset/README.md` and the builders under
-`experiments/real_networks/`.
+Please keep the attribution and license notice with redistributed data. For
+guidance on crediting OpenStreetMap in maps, media and machine learning
+models, see the [OSM Foundation attribution guidelines](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines).

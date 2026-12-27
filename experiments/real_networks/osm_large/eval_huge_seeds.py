@@ -1,7 +1,7 @@
 """3-seed aggregate of the agent_dist ASMAT policy on the OSM-HUGE held-out set.
 
 The expensive parts of a full eval are (a) the pool all-pairs build (cached once
-to /data/zdw/cache_huge) and (b) the per-graph all_pairs_bfs that run_eval builds
+under osm_huge/cache) and (b) the per-graph all_pairs_bfs that run_eval builds
 unconditionally for the Hungarian/Greedy heuristics. The agent-distance Trained
 policy needs NEITHER of those next-hop matrices -- it gathers from the pool's
 on-device distance tensors -- so we roll out only the Trained strategy per seed
@@ -35,12 +35,12 @@ from compare_strategies import (  # noqa: E402
     evaluate_strategy, make_model_strategy)
 from experiments.real_networks.osm_traintest import osm_pool  # noqa: E402
 
-# dataset_huge lives in the MAIN repo (untracked); read it by absolute path.
-HUGE_DIR = "/home/zdw/codefiles/marl/gpe_mat/experiments/real_networks/dataset_huge"
+# The legacy "huge" split is the Large validation pool.
+HUGE_DIR = os.path.join(_REAL_DIR, "dataset_huge")
 osm_pool.DATASET_DIR = HUGE_DIR
 osm_pool.MANIFEST = os.path.join(HUGE_DIR, "manifest.csv")
 osm_pool.GRAPHS_DIR = os.path.join(HUGE_DIR, "graphs")
-CACHE_DIR = "/data/zdw/cache_huge"
+CACHE_DIR = os.path.join(_REAL_DIR, "osm_huge", "cache")
 
 CKPT_FMT = "checkpoints/osm_asmat_agentdist_s{}"
 COMPS = [(3, 5), (5, 5), (3, 7), (3, 1)]                # table column order

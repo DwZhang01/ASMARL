@@ -30,7 +30,7 @@ _REPO_ROOT = os.path.normpath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 )
 FT = f"{_REPO_ROOT}/experiments/real_networks/dataset_finaltest"
-PC = "/data/zdw/ft_cache"
+PC = os.environ.get("ASMARL_FT_CACHE", os.path.join(FT, ".cache"))
 OUT = f"{_REPO_ROOT}/extensions/encdec_aiayn/results_ft"
 SEEDS = [0, 1, 3, 42, 99]
 

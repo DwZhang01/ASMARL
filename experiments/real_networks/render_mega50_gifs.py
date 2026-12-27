@@ -36,7 +36,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from experiments.arch_compare_500 import common  # noqa: E402
 from experiments.real_networks.osm_traintest import diag_id_fold_huge_seeds as HS  # noqa: E402
 from experiments.real_networks.osm_traintest import osm_pool  # noqa: E402
-from experiments.real_networks.osm_traintest.diag_fold_mega20k import make_subset  # noqa: E402
+from experiments.real_networks.osm_traintest.diag_fold_mega20k import SUBSET_ROOT, make_subset  # noqa: E402
 from experiments.real_networks.osm_large.eval_huge import pad_entries_to_k  # noqa: E402
 from experiments.real_networks.render_gnn_gifs import draw  # noqa: E402
 from experiments.real_networks.render_heldout_gifs import collect, fig_to_image  # noqa: E402
@@ -103,7 +103,7 @@ def main():
         cfg0 = json.load(f)
     L = int(cfg0["n_landmarks"])
     common.N_LANDMARKS = L
-    cache = os.path.join("/data/zdw/mega_cache",
+    cache = os.path.join(SUBSET_ROOT,
                          f"pool_20k_{'_'.join(sorted(cities))}_L{L}.pt")
     test_pool, ktest = osm_pool.build_osm_pool(
         "test", n_landmarks=L, device="cpu", cache_path=cache)

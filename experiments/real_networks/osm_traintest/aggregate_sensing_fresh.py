@@ -1,5 +1,7 @@
 """Aggregate the fresh final-test sensing grid (3 scales x 3 main-table
-families x 5 seeds) into per-tier tables and two figures:
+families x 5 seeds) into per-tier tables and two figures.  Throughout this
+script, Cap is the episode-level all-capture probability (``full_clear_mean``),
+not the fraction of individual evaders captured:
 
   * sensing_fresh_3scale.png  -- absolute Cap% vs k, one panel per tier;
   * sensing_fresh_retention.png -- retention (Cap_k / Cap_inf) vs k/L, all
@@ -37,9 +39,10 @@ FAM_SETS = {
         "osm_jointall_ar_sepcrit_noid": ("AS-MAT joint", "#882E72", "^"),
     },
 }
-SET = sys.argv[1] if len(sys.argv) > 1 else "fresh"
+SET = "fresh"
 FAM = FAM_SETS[SET]
 SEEDS = [0, 1, 3, 42, 99]
+CAP_METRIC = "full_clear_mean"
 TIERS = {
     # tier -> (radii order, mean pairwise SPD L, mean diameter)
     "small": (["1", "2", "3", "5", "10", "inf"], 10.8, 27.4),
@@ -53,11 +56,16 @@ def load(tier: str) -> dict:
         return json.load(f)["cells"]
 
 
+def cap_percent(strategy: dict) -> float:
+    """Return Cap: the percentage of episodes in which all evaders are caught."""
+    return float(strategy[CAP_METRIC]) * 100.0
+
+
 def fam_curve(cells: dict, base: str, ks: list[str]):
-    """-> (mean[k], std[k]) pooled capture-rate across seeds, in percent."""
+    """Return cross-seed mean and population std of Cap, in percent."""
     mean, std = {}, {}
     for k in ks:
-        vals = [cells[f"k{k}|{base}_s{s}"]["strategies"]["Trained"]["pooled_capture_rate"] * 100
+        vals = [cap_percent(cells[f"k{k}|{base}_s{s}"]["strategies"]["Trained"])
                 for s in SEEDS if f"k{k}|{base}_s{s}" in cells]
         if vals:
             mean[k], std[k] = float(np.mean(vals)), float(np.std(vals))
@@ -65,6 +73,10 @@ def fam_curve(cells: dict, base: str, ks: list[str]):
 
 
 def main():
+    global SET, FAM
+    SET = sys.argv[1] if len(sys.argv) > 1 else "fresh"
+    FAM = FAM_SETS[SET]
+
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -85,7 +97,7 @@ def main():
                 data[tier][base] = fam_curve(cells, base, ks)
                 row.append((f"{m[k]:5.1f}+-{s[k]:4.1f}" if k in m else "--").rjust(16))
             h = cells.get(f"k{k}|baselines", {}).get("strategies", {}).get("Hungarian")
-            hv = f"{h['pooled_capture_rate']*100:5.1f}" if h else "--"
+            hv = f"{cap_percent(h):5.1f}" if h else "--"
             print(k.rjust(5) + " | " + " | ".join(row) + " | " + hv.rjust(9))
 
     # --- absolute curves, one panel per tier ---
@@ -103,7 +115,7 @@ def main():
         for i, k in enumerate(ks):
             h = cells.get(f"k{k}|baselines", {}).get("strategies", {}).get("Hungarian")
             if h:
-                hx.append(i); hy.append(h["pooled_capture_rate"] * 100)
+                hx.append(i); hy.append(cap_percent(h))
         if hy:
             ax.plot(hx, hy, "x--", color="#DC050C", label="Hungarian", ms=6)
         ax.set_xticks(x)
@@ -112,7 +124,7 @@ def main():
         ax.set_title(f"{tier.capitalize()} (L={L})", fontsize=11)
         ax.grid(alpha=0.3)
         ax.set_ylim(0, 105)
-    axes[0].set_ylabel("capture rate (%)")
+    axes[0].set_ylabel("Cap: all-evaders-captured episodes (%)")
     axes[0].legend(frameon=False, fontsize=8, loc="upper left")
     fig.tight_layout()
     p1 = os.path.join(RS, f"sensing_{SET}_3scale.png")

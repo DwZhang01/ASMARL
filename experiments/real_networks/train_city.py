@@ -1,6 +1,6 @@
 """Per-map training on a real city road network (EPG-style protocol).
 
-Identical to experiments/single_graph_anchor/train_single.py except the ONE
+Descended from the retired single-graph trainer (deleted 2026-08); the ONE
 fixed graph is loaded from a fetch_osm.py JSON instead of being generated
 (cities have leaves/cul-de-sacs; no leaf-free assert). Defaults follow the
 proven 500-step-horizon recipe (step_penalty=0.02, gamma=0.995, 3P vs 5E,

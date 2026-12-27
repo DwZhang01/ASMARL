@@ -1,69 +1,81 @@
-# OSM-PE: district-scale road networks for graph pursuit-evasion
+# AS-MARL road networks
 
-~70 real city districts worldwide as plain-JSON graphs, fetched from
-OpenStreetMap with one deterministic pipeline, sized for the pursuit-evasion
-operating point (n in [150, 800] intersections). Built because no curated
-pursuit-evasion-ready street-network benchmark exists in the community: raw
-material is available (OSM itself; Boeing's *Global Urban Street Networks*
-GraphML dumps on Harvard Dataverse cover whole urban areas), but nothing
-provides consolidated district-scale simple graphs with stats and a standard
-train/test split.
+The benchmark has **544 graphs** in seven pools. A separate deployment
+experiment uses two metropolitan networks with over 100,000 vertices each.
+The repository already includes these files. The optional
+`asmarl-osm-v3.tar.gz` groups the same graph JSONs by paper split and scale.
 
-## Files
+## Selecting a pool
 
-- `graphs/<name>.json` — one district:
-  - `adjacency`: `{node_id: [neighbor ids]}`, undirected simple graph,
-    largest connected component, nodes relabelled `0..n-1`
-  - `coords`: `[[x, y], ...]` projected UTM meters, index-aligned with ids
-    (for map-style rendering)
-  - `stats`: n, m, avg/max degree, `n_leaves` (degree-1 dead ends),
-    diameter, average clustering, planarity
-  - provenance: center lat/lon, radius_m, network_type=drive,
-    consolidate_tolerance_m=15, fetch_date, osmnx_version
-- `manifest.csv` — one row per graph: stats + `region` +
-  `split` (train/test)
+Use the `paper_split` and `scale` columns of `OSM_INDEX.csv` to select graphs.
+Find the index in `experiments/real_networks/` in the repository or in `osm/`
+after extracting the archive. Each row gives the repository and archive paths,
+a SHA-256 digest and graph statistics. Paths start at the repository root
+or the directory into which you extracted the archive.
 
-## Pipeline
+| Archive folder under `osm/` | Graphs | Locations | Repository folder under `experiments/real_networks/` | Original `split` |
+|---|---:|---:|---|---|
+| `train/small` | 254 | 61 districts | `dataset` | train |
+| `val/small` | 54 | 15 districts | `dataset` | test |
+| `val/medium` | 22 | 22 cities | `dataset_large` | test |
+| `val/large` | 22 | 22 cities | `dataset_huge` | test |
+| `test/small` | 64 | 64 cities | `dataset_finaltest/small` | test |
+| `test/medium` | 64 | 64 cities | `dataset_finaltest/medium` | test |
+| `test/large` | 64 | 64 cities | `dataset_finaltest/large` | test |
+| `mega/100k` | 2 | 2 cities | `dataset_mega/100k` | test |
 
-`osmnx.graph_from_point(center, dist=radius, network_type="drive")`
--> project to UTM -> `consolidate_intersections(tolerance=15 m,
-dead_ends=True)` -> undirected simple graph (drop self-loops/multi-edges)
--> largest CC -> relabel sorted. Dead ends are kept: cul-de-sacs are real
-road topology (and are exactly what makes shortest-path pursuit heuristics
-strong, see the leaf-difficulty results).
+Each folder has a `manifest.csv` and `graphs/<name>.json`. The manifests
+retain the loader's historical split labels and row order. In particular,
+**the original held-out pools labeled `test` serve as validation**. Only
+`dataset_finaltest` supplies the 192 final-test graphs. Valencia appears
+at Small scale and Gold Coast at Medium and Large. The other 63 test cities
+are common to all three scales. The paper uses Small graphs for training.
+Older training pools at larger scales and extra gallery graphs outside the
+final-test manifests are excluded from the index and archive.
 
-## Split
+The two deployment graphs are Nagoya (106,998 vertices) and central São Paulo
+(110,780). Nagoya is unseen in training. About 1.5% of the São Paulo vertices
+overlap five training tiles. The original `cohort` field records the source
+city list for each graph. Both are deployment cases, separate from the 544
+benchmark graphs.
 
-City-level hold-out (a test city is entirely unseen in training),
-region-stratified, 20% test, deterministic (`SPLIT_SEED = 0` in
-`build_dataset.py`). Regions: north_america, south_america, europe, asia,
-africa_me, oceania. Rebuild anytime: the split depends only on the set of
-graph names, not fetch order.
+## Format and provenance
 
-## Why planarity matters here
+Each JSON contains an undirected `adjacency` dictionary with string keys
+`"0"` through `"n-1"` and sorted integer neighbor lists. `coords[i]` is the
+projected UTM position of vertex `i` in meters. The `stats` object includes
+vertex and edge counts, degree statistics, diameter, clustering and planarity.
 
-Street networks are planar or near-planar (bridges/tunnels add a few
-crossings; `stats.planar` records the exact check). By Aigner-Fromme (1984),
-connected planar graphs have cop number <= 3 — so on the strictly planar
-graphs, 3 pursuers always suffice in principle (one robber, unbounded time),
-and capture-rate gaps are attributable to strategy quality rather than task
-infeasibility. Caveats when citing the theorem: it assumes a single robber,
-unbounded horizon, and an optimal-play guarantee — 3v5 with max_steps=500 and
-a heuristic flee evader is a harder, time-limited variant.
+The Small training and validation tiles come from OSMnx drive networks.
+Tile suffixes such as `__n` indicate offsets within a district. All tiles
+of a given district stay in the same split. Six early tiles lack a fetch
+date and OSMnx version in the source files. These fields remain unspecified.
+The remaining pools use Geofabrik extracts cropped to the target size.
+The builders project each network, consolidate intersections with a 15 m
+buffer, simplify the undirected graph and retain its largest connected
+component. They preserve dead ends and assign contiguous vertex IDs.
 
-## Attribution / license
+Use the distributed JSONs for exact reproduction. Re-extracting from current
+OSM data can change both topology and vertex order. The source builders in
+`experiments/real_networks/` document extraction and preprocessing. The
+archive excludes raw PBF files and regenerable distance caches.
 
-Map data (c) OpenStreetMap contributors, available under the Open Database
-License (ODbL); this derived dataset must retain that attribution and is
-shared under ODbL terms. Fetched via OSMnx (Boeing). If you publish results,
-cite OpenStreetMap, OSMnx, and (for the whole-city precedent) Boeing's
-Global Urban Street Networks dataset.
+## Verification
 
-## Repro
+Check the extracted archive from the directory containing `osm/` with
 
 ```bash
-cd experiments/real_networks
-uv venv .venv_osm --python 3.12
-uv pip install --python .venv_osm/bin/python osmnx
-.venv_osm/bin/python build_dataset.py   # resumable; rebuilds manifest.csv
+(cd osm && sha256sum --check MANIFEST.sha256)
 ```
+
+From the repository root, verify the source graphs against the index, build
+the grouped archive and reproduce the structural statistics with
+
+```bash
+python tools/package_osm.py
+python tools/package_osm.py --output-dir /tmp/asmarl-release
+python -m experiments.real_networks.osm_traintest.measure_structure
+```
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+distributed under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
