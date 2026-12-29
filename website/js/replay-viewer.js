@@ -549,8 +549,8 @@
       svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
       svg.setAttribute("preserveAspectRatio", "none");
       svg.innerHTML = `
-        <path d="${d}" fill="rgba(8, 95, 201, 0.10)"></path>
-        <path d="${lineD}" fill="none" stroke="rgba(8, 95, 201, 0.55)" stroke-width="1.6" vector-effect="non-scaling-stroke"></path>
+        <path d="${d}" fill="rgba(17, 24, 39, 0.05)"></path>
+        <path d="${lineD}" fill="none" stroke="rgba(17, 24, 39, 0.38)" stroke-width="1.4" vector-effect="non-scaling-stroke"></path>
       `;
     }
 
