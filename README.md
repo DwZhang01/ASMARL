@@ -110,17 +110,17 @@ The training opponent matters: switching joint AS-MAT training from Flee to Voro
   <a href="assets/gallery/replays/florence_3v5.gif"><img src="assets/gallery/replays/florence_3v5.gif" width="48.5%" alt="3 pursuers and 5 Voronoi evaders in Florence"></a>
 </p>
 
-| City | Pursuers vs. evaders | Steps to capture all | Steps per displayed frame |
+| City | Pursuers vs. evaders | Road vertices | Steps to capture all |
 |---|---:|---:|---:|
-| [Nagoya](assets/gallery/replays/nagoya_1000v1000.gif) | 1000v1000 | 288 | 2 |
-| [Nagoya](assets/gallery/replays/nagoya_100v100.gif) | 100v100 | 579 | 3 |
-| [Nagoya](assets/gallery/replays/nagoya_300v3000.gif) | 300v3000 | 1,015 | 5 |
-| [Christchurch](assets/gallery/replays/christchurch_50v50.gif) | 50v50 | 118 | 1 |
-| [Florence](assets/gallery/replays/florence_3v5.gif) | 3v5 | 938 | 4 |
+| [Nagoya](assets/gallery/replays/nagoya_1000v1000.gif) | 1000v1000 | 106,998 | 288 |
+| [Nagoya](assets/gallery/replays/nagoya_100v100.gif) | 100v100 | 106,998 | 579 |
+| [Nagoya](assets/gallery/replays/nagoya_300v3000.gif) | 300v3000 | 106,998 | 1,015 |
+| [Christchurch](assets/gallery/replays/christchurch_50v50.gif) | 50v50 | 5,178 | 118 |
+| [Florence](assets/gallery/replays/florence_3v5.gif) | 3v5 | 6,109 | 938 |
 
-Blue dots are pursuers, red dots are active evaders and gray crosses mark captures. The first four episodes use Flee-trained AS-MAT (enc-dec), seed 0, against Flee. Florence uses the Voronoi-trained model, seed 99, against Voronoi. You can also explore all five trajectories step by step in the [interactive browser viewer](https://dwzhang01.github.io/ASMARL/#interactive-demo) or browse additional cities, team ratios and task variants in the [gallery](docs/GALLERY.md).
+Blue dots are pursuers, red dots are active evaders and gray crosses mark captures. Each GIF renders every simulation step at 40 FPS (2× playback speed). The first four episodes use Flee-trained AS-MAT (enc-dec), seed 0, against Flee. Florence uses the Voronoi-trained model, seed 99, against Voronoi. You can also explore all five trajectories step by step in the [interactive browser viewer](https://dwzhang01.github.io/ASMARL/#interactive-demo) or browse additional cities, team ratios and task variants in the [gallery](docs/GALLERY.md).
 
-After extracting the results archive, regenerate the GIFs on CPU. Add `--stride 1` for every simulation step.
+After extracting the results archive, regenerate the GIFs on CPU.
 
 ```bash
 python -m experiments.real_networks.render_replay_gifs --out replays

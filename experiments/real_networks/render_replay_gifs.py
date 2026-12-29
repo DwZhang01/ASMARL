@@ -23,11 +23,11 @@ from PIL import Image, ImageDraw, ImageFont
 
 # Paths relative to the strips directory and step interval between GIF frames.
 REPLAYS = {
-    "nagoya_100v100": ("nagoya_100v100.npz", 3),
-    "nagoya_1000v1000": ("nagoya_1000v1000.npz", 2),
-    "nagoya_300v3000": ("nagoya_300v3000.npz", 5),
+    "nagoya_100v100": ("nagoya_100v100.npz", 1),
+    "nagoya_1000v1000": ("nagoya_1000v1000.npz", 1),
+    "nagoya_300v3000": ("nagoya_300v3000.npz", 1),
     "christchurch_50v50": ("christchurch_50v50.npz", 1),
-    "florence_3v5": ("florence_vor/s99_r12345_e13.npz", 4),
+    "florence_3v5": ("florence_vor/s99_r12345_e13.npz", 1),
 }
 
 WIDTH, MAP_TOP, HEIGHT = 704, 85, 868
@@ -122,7 +122,7 @@ def snapshot(bg, xy, P, E, C, t, stride):
     return frame
 
 
-def render(source, output, stride):
+def render(source, output, stride, fps=40):
     with np.load(source, allow_pickle=False) as d:
         P, E, C = d["P"], d["E"], d["C"]
         meta, length = json.loads(str(d["meta"])), int(d["length"])
@@ -143,12 +143,18 @@ def render(source, output, stride):
             im = snapshot(bg, xy, P, E, C, t, stride)
             yield im.quantize(palette=palette, dither=Image.Dither.NONE)
 
-    durations = [50] * len(steps)
+    # GIF89a stores delays in 10ms centiseconds (browsers clamp <20ms).
+    # For 40 fps (25ms mean = 2x of 20 fps), alternate 20ms and 30ms frames.
+    if fps == 40:
+        durations = [20 if i % 2 == 0 else 30 for i in range(len(steps))]
+    else:
+        delay = max(20, round(1000 / fps / 10) * 10)
+        durations = [delay] * len(steps)
     durations[0], durations[-1] = 700, 1300
     images = frames()
     next(images).save(output, save_all=True, append_images=images, duration=durations,
                       loop=0, optimize=True, disposal=1)
-    print(f"{output} ({len(steps)} frames, stride {stride}, {length} steps, "
+    print(f"{output} ({len(steps)} frames, stride {stride}, {fps} fps, {length} steps, "
           f"{int(C[-1].sum())}/{E.shape[1]} captured, {meta['ckpt']})", flush=True)
 
 
@@ -157,14 +163,17 @@ def main():
     parser.add_argument("--strips", type=Path, default=Path("results/revision_20261215/strips"))
     parser.add_argument("--out", type=Path, default=Path("assets/gallery/replays"))
     parser.add_argument("--stride", type=int, help="Override the interval for all replays")
+    parser.add_argument("--fps", type=int, default=40, help="Playback frame rate (default: 40)")
     parser.add_argument("--clips", choices=REPLAYS, nargs="+", default=list(REPLAYS))
     args = parser.parse_args()
     if args.stride is not None and args.stride <= 0:
         parser.error("--stride must be a positive integer")
+    if args.fps <= 0:
+        parser.error("--fps must be a positive integer")
     args.out.mkdir(parents=True, exist_ok=True)
     for name in args.clips:
         source, stride = REPLAYS[name]
-        render(args.strips / source, args.out / f"{name}.gif", args.stride or stride)
+        render(args.strips / source, args.out / f"{name}.gif", args.stride or stride, args.fps)
 
 
 if __name__ == "__main__":
