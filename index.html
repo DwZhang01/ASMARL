@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AS-MARL: Action-Scoring Multi-Agent Reinforcement Learning for Pursuit-Evasion on Graphs</title>
+  <meta name="description" content="AS-MARL replaces fixed categorical action heads with a shared action scorer over admissible moves on graphs, enabling zero-shot transfer from 3v5 small city districts to unseen cities with 100,000+ vertices and 1000v1000 teams." />
+  <meta property="og:title" content="AS-MARL: Action-Scoring Multi-Agent RL for Pursuit-Evasion on Graphs" />
+  <meta property="og:description" content="Interactive city-scale pursuit-evasion replay explorer, benchmarks, and reproducible code for AS-MARL." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="data:," />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+
+  <!-- Top Navigation (Pure Typography, No Custom Logo Icon) -->
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a href="#top" class="nav-brand">AS-MARL</a>
+      <nav class="nav-links" aria-label="Primary sections">
+        <a href="#interactive-demo">Replay</a>
+        <a href="#method" class="nav-hide-xs">Method</a>
+        <a href="#results">Results</a>
+        <a href="#replays" class="nav-hide-sm">Gallery</a>
+        <a href="#reproduce" class="nav-hide-sm">Code &amp; Data</a>
+        <a href="https://github.com/DwZhang01/ASMARL" class="nav-cta" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Header -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-header">
+          <h1 class="hero-title">Action-Scoring Multi-Agent Reinforcement Learning for Pursuit-Evasion on Graphs</h1>
+          <p class="hero-authors">
+            <span class="author-name">Dongwei Zhang<sup>1,2</sup></span><span class="hero-sep">·</span>
+            <span class="author-name">Wei Wang<sup>1,2,3</sup></span><span class="hero-sep">·</span>
+            <span class="author-name">Hongyi Jiang<sup>1,2</sup></span><span class="hero-sep">·</span>
+            <span class="author-name">Shaolin Tan<sup>2*</sup></span>
+          </p>
+          <p class="hero-affils">
+            <sup>1</sup>Beihang University &nbsp;·&nbsp; <sup>2</sup>Zhongguancun Laboratory &nbsp;·&nbsp; <sup>3</sup>Hangzhou Innovation Institute, Beihang University
+          </p>
+          <div class="hero-actions">
+            <a href="#interactive-demo" class="btn btn-primary">Interactive Replay</a>
+            <a href="https://github.com/DwZhang01/ASMARL" class="btn" target="_blank" rel="noopener">Code (GitHub)</a>
+            <a href="https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v3" class="btn" target="_blank" rel="noopener">Models &amp; Data (v3)</a>
+            <a href="#citation" class="btn">BibTeX</a>
+          </div>
+        </div>
+
+        <div class="hero-stats" aria-label="Key experimental highlights">
+          <div class="stat-item">
+            <div class="stat-value tabular">1000v1000</div>
+            <div class="stat-label">Zero-shot Nagoya deployment<br />(106,998 vertices, trained on 3v5)</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value tabular">44 / 45</div>
+            <div class="stat-label">Paired 3v5 wins for action scoring<br />across 5 MARL algorithms</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value tabular">0%</div>
+            <div class="stat-label">Neighbor-permutation action flip<br />(vs. 19.4%–23.1% fixed heads)</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value tabular">0.8–0.9 ms</div>
+            <div class="stat-label">Step latency from 3v5 to 50v50<br />(AS-MAT enc-dec &amp; AS-GNN)</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Primary Hero Showcase: Nagoya 1000v1000 Interactive Explorer -->
+    <section id="interactive-demo" class="demo-section">
+      <div class="container">
+        <div class="demo-shell">
+          <div class="demo-scenarios" id="scenario-tabs" role="tablist" aria-label="Recorded city episodes"></div>
+
+          <div class="demo-meta-bar">
+            <div class="demo-title-group">
+              <h2 class="demo-city" id="demo-city">Nagoya</h2>
+              <span class="demo-subtitle tabular" id="demo-subtitle">Loading episode metadata…</span>
+            </div>
+            <div class="demo-legend" aria-label="Map legend">
+              <span class="legend-item"><span class="dot-blue"></span>Pursuer</span>
+              <span class="legend-item"><span class="dot-red"></span>Evader</span>
+              <span class="legend-item"><span class="legend-cross">×</span>Captured</span>
+              <span class="legend-item"><span class="legend-ring"></span>Legal moves <code>N[v]</code></span>
+            </div>
+          </div>
+
+          <div class="demo-stage" id="replay-stage" tabindex="0" aria-label="Interactive street graph pursuit-evasion canvas. Click to focus for scroll-wheel zoom and arrow-key stepping.">
+            <canvas id="replay-gl-canvas" aria-hidden="true"></canvas>
+            <canvas id="replay-overlay-canvas" aria-hidden="true"></canvas>
+
+            <div class="demo-loading" id="demo-loading">
+              <div class="spinner" aria-hidden="true"></div>
+              <span id="demo-loading-text">Loading street network and episode trajectory…</span>
+            </div>
+
+            <div class="demo-inspector hidden" id="demo-inspector" aria-live="polite">
+              <div class="inspector-head">
+                <span class="inspector-title" id="inspector-title">Pursuer #0 · Action-Scoring N[v]</span>
+                <div class="inspector-actions">
+                  <button type="button" class="mini-btn" id="btn-next-pursuer" title="Next pursuer">Next →</button>
+                  <button type="button" class="mini-btn" id="btn-follow" title="Keep camera centered on selected pursuer">Follow</button>
+                  <button type="button" class="mini-btn" id="btn-close-inspector" title="Clear selection">×</button>
+                </div>
+              </div>
+              <div class="inspector-body" id="inspector-body">Click any pursuer on the road graph.</div>
+            </div>
+
+            <div class="demo-zoom-pad" aria-label="Map zoom controls">
+              <button type="button" class="zoom-btn" id="btn-zoom-in" title="Zoom in">+</button>
+              <button type="button" class="zoom-btn" id="btn-zoom-out" title="Zoom out">−</button>
+              <button type="button" class="zoom-btn fit-btn" id="btn-zoom-reset" title="Reset view to fit city">Fit</button>
+            </div>
+
+            <div class="demo-toast" id="demo-toast">Click map or hold Ctrl + scroll to zoom</div>
+            <div class="demo-osm-credit">
+              Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>
+            </div>
+          </div>
+
+          <div class="demo-controls">
+            <div class="demo-readout-row">
+              <div class="readout-left tabular">
+                <span id="readout-step">Step 0 / 0</span>
+                <span id="readout-captured">Captured 0 / 0 (0%)</span>
+              </div>
+              <span class="readout-hint">Drag to pan · Click a pursuer to inspect <code>N[v]</code></span>
+            </div>
+
+            <div class="scrubber-wrap">
+              <svg id="capture-sparkline" aria-hidden="true"></svg>
+              <input id="replay-scrubber" type="range" min="0" max="100" value="0" step="1" aria-label="Episode step timeline scrubber" />
+            </div>
+
+            <div class="transport-row">
+              <div class="transport-group">
+                <button type="button" class="ctrl-btn primary" id="btn-play" aria-pressed="true">Pause</button>
+                <button type="button" class="ctrl-btn" id="btn-step-back" title="Previous frame">−1</button>
+                <button type="button" class="ctrl-btn" id="btn-step-fwd" title="Next frame">+1</button>
+                <div class="speed-select" role="group" aria-label="Playback speed">
+                  <button type="button" class="speed-btn" data-speed="0.5">0.5×</button>
+                  <button type="button" class="speed-btn active" data-speed="1">1×</button>
+                  <button type="button" class="speed-btn" data-speed="2">2×</button>
+                  <button type="button" class="speed-btn" data-speed="4">4×</button>
+                </div>
+              </div>
+              <div class="transport-group">
+                <button type="button" class="ctrl-btn is-on" id="btn-trails">Trails</button>
+                <button type="button" class="ctrl-btn" id="btn-spotlight" title="Inspect a pursuer's legal move set N[v]">Spotlight N[v]</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="demo-caption">
+            <p id="demo-caption-text">Loading recorded episode…</p>
+            <span class="demo-caption-meta" id="demo-caption-meta"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Abstract & Method -->
+    <section id="method" class="section">
+      <div class="container">
+        <div class="container container-narrow" style="padding:0;">
+          <div class="section-header">
+            <h2 class="section-title">Overview &amp; Method</h2>
+          </div>
+          <p class="abstract-body">
+            Exact solvers for multi-agent pursuit-evasion on graphs become intractable as graphs and teams grow, while policies with fixed categorical output heads face a structural mismatch because a pursuer's admissible moves—staying or moving to an adjacent junction—vary in number and identity with its position. <strong>Action-Scoring Multi-Agent Reinforcement Learning (AS-MARL)</strong> replaces fixed output heads with a shared scorer over admissible moves and pairs it with a centralized critic that sums per-agent contributions. Because parameter counts do not depend on vertex degree, graph order, or team size, policies trained only on small OpenStreetMap districts at 3v5 transfer zero-shot to unseen cities with thousands of vertices, much larger teams, and unseen evader strategies.
+          </p>
+        </div>
+
+        <figure class="figure-frame">
+          <img src="./assets/fig_architecture.png" alt="AS-MARL scoring and training pipeline under the AS-MAT encoder-decoder variant" data-zoomable data-caption="AS-MARL training and action-scoring pipeline under the AS-MAT (enc-dec) variant." />
+          <figcaption class="figure-caption">
+            <strong>Figure 1. AS-MARL scoring and PPO training pipeline.</strong> Occupied vertices form unified agent context; for each pursuer, a shared action head scores every admissible destination in <code>N[v]</code> and normalizes over legal moves.
+          </figcaption>
+        </figure>
+
+        <div class="backbone-grid" aria-label="Three AS-MARL backbone variants">
+          <article class="backbone-card">
+            <div class="backbone-header">
+              <h3 class="backbone-name">AS-MAT (enc-dec)</h3>
+              <span class="exec-tag">Parallel</span>
+            </div>
+            <p class="backbone-desc">A Transformer encodes all agents once per step; per-pursuer decoders cross-attend to team context and score candidates in parallel.</p>
+            <div class="backbone-specs">
+              <div><span class="spec-k">Actor cost</span><span class="spec-v">O(N²)</span></div>
+              <div><span class="spec-k">Actor params</span><span class="spec-v">664K</span></div>
+              <div><span class="spec-k">1-env latency</span><span class="spec-v">0.8–0.9 ms</span></div>
+              <div><span class="spec-k">Train (50M)</span><span class="spec-v">1.6 GPU-h</span></div>
+            </div>
+          </article>
+
+          <article class="backbone-card">
+            <div class="backbone-header">
+              <h3 class="backbone-name">AS-MAT (joint)</h3>
+              <span class="exec-tag">Sequential</span>
+            </div>
+            <p class="backbone-desc">A single Transformer stack attends jointly over agent tokens, candidates, and earlier teammates' chosen-move embeddings.</p>
+            <div class="backbone-specs">
+              <div><span class="spec-k">Actor cost</span><span class="spec-v">O(mN²)</span></div>
+              <div><span class="spec-k">Actor params</span><span class="spec-v">605K</span></div>
+              <div><span class="spec-k">50v50 latency</span><span class="spec-v">4.6 / 36.8 ms</span></div>
+              <div><span class="spec-k">Train (50M)</span><span class="spec-v">4.2 GPU-h</span></div>
+            </div>
+          </article>
+
+          <article class="backbone-card">
+            <div class="backbone-header">
+              <h3 class="backbone-name">AS-GNN</h3>
+              <span class="exec-tag">Parallel</span>
+            </div>
+            <p class="backbone-desc">Residual 3-layer GraphSAGE aggregates local road structure with separate actor and critic stacks and compact parameters.</p>
+            <div class="backbone-specs">
+              <div><span class="spec-k">Actor cost</span><span class="spec-v">O(n + |E| + m)</span></div>
+              <div><span class="spec-k">Actor params</span><span class="spec-v">110K</span></div>
+              <div><span class="spec-k">1-env latency</span><span class="spec-v">0.9 ms</span></div>
+              <div><span class="spec-k">Train (50M)</span><span class="spec-v">3.2 GPU-h</span></div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Controlled Interface Ablation & Benchmarks -->
+    <section id="results" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 class="section-title">Experimental Results</h2>
+          <p class="section-lead">
+            Trained on 254 Small OpenStreetMap graphs at 3v5 (50M steps/seed) and evaluated zero-shot across 64 held-out test cities per scale.
+          </p>
+        </div>
+
+        <div class="insight-layout" style="margin-bottom:36px;">
+          <div class="panel">
+            <div class="panel-head">
+              <h3 class="panel-title">Action Scoring vs. Fixed Vocabulary</h3>
+              <span class="panel-note">Voronoi-trained · 3 seeds · 95% CI</span>
+            </div>
+            <div class="pill-bar" id="gain-pills" role="group" aria-label="Evaluation setting filter">
+              <button type="button" class="filter-pill" data-setting="Small Vor.">Small Vor.</button>
+              <button type="button" class="filter-pill active" data-setting="Medium Vor.">Medium Vor.</button>
+              <button type="button" class="filter-pill" data-setting="Large Vor.">Large Vor.</button>
+              <button type="button" class="filter-pill" data-setting="Large Terr.">Large Terr.</button>
+              <button type="button" class="filter-pill" data-setting="Large Flee">Large Flee</button>
+            </div>
+            <div class="ci-chart" id="ci-chart"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3 class="panel-title">Neighbor-Permutation Audit</h3>
+              <span class="panel-note">Swapping 2 neighbor entries</span>
+            </div>
+            <p style="margin:0 0 14px; font-size:0.83rem; color:var(--muted);">
+              Greedy actions that flip when two adjacency-list entries are swapped (and up to 78.1% teammate distribution drift in CommNet / TarMAC).
+            </p>
+            <div class="perm-list" id="perm-list"></div>
+            <div class="perm-zero-banner">
+              <span>All 5 action-scoring counterparts</span>
+              <span class="perm-zero-val">0.0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-strip" id="bench-tabs" role="tablist" aria-label="Benchmark table views">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="t4">3v5 Scale &amp; Evader Transfer</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="t6">Large Teams (10v10–50v50)</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="t7">Inference Latency</button>
+        </div>
+
+        <!-- Tab 1: Table IV -->
+        <div class="table-pane active" id="bench-pane-t4">
+          <div class="table-toolbar">
+            <span style="font-size:0.82rem; color:var(--muted);">Final-test 3v5 results (<em>T</em> = 500 for Flee, <em>T</em> = 2,000 for Voronoi / Territory)</span>
+            <div class="pill-bar" id="metric-pills-4" style="margin:0;">
+              <button type="button" class="filter-pill active" data-metric="cap">Cap (%)</button>
+              <button type="button" class="filter-pill" data-metric="frac">Frac (%)</button>
+              <button type="button" class="filter-pill" data-metric="len">Len (steps)</button>
+              <button type="button" class="filter-pill" id="btn-toggle-t4-rows">Show all baselines</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="acad-table">
+              <thead>
+                <tr>
+                  <th>Method</th>
+                  <th>Medium Voronoi</th>
+                  <th>Large Flee</th>
+                  <th>Large Voronoi</th>
+                  <th>Large Territory</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-table4"></tbody>
+            </table>
+          </div>
+          <p class="table-footnote">
+            Means ± sample std across training seeds (5 seeds for AS-MARL, 3 for learned baselines). <em>Territory</em> is held out during training.
+          </p>
+        </div>
+
+        <!-- Tab 2: Table VI -->
+        <div class="table-pane" id="bench-pane-t6">
+          <div class="table-toolbar">
+            <span style="font-size:0.82rem; color:var(--muted);">Zero-shot large teams vs. Voronoi (every 4th Large city, <em>T</em> = 2,000, 3 seeds)</span>
+            <div class="pill-bar" id="metric-pills-6" style="margin:0;">
+              <button type="button" class="filter-pill active" data-metric="cap">Cap (%)</button>
+              <button type="button" class="filter-pill" data-metric="frac">Frac (%)</button>
+              <button type="button" class="filter-pill" data-metric="len">Len (steps)</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="acad-table">
+              <thead>
+                <tr>
+                  <th>Method</th>
+                  <th>10v10</th>
+                  <th>20v20</th>
+                  <th>50v50</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-table6"></tbody>
+            </table>
+          </div>
+          <p class="table-footnote">
+            Grouped AS-MAT (joint) decodes local 3-pursuer / 5-evader units matching training scale, raising Flee-trained 50v50 Cap from 57.9% to 84.2%.
+          </p>
+        </div>
+
+        <!-- Tab 3: Table VII -->
+        <div class="table-pane" id="bench-pane-t7">
+          <div class="table-wrap">
+            <table class="acad-table">
+              <thead>
+                <tr class="group-head">
+                  <th style="text-align:left;">Policy Latency (ms / step)</th>
+                  <th colspan="4">Large cities (5,001–9,752 vertices), RTX 5090 (Soft-SPD on 1 CPU thread)</th>
+                </tr>
+                <tr>
+                  <th>Method</th>
+                  <th>3v5</th>
+                  <th>10v10</th>
+                  <th>20v20</th>
+                  <th>50v50</th>
+                </tr>
+              </thead>
+              <tbody class="tabular">
+                <tr class="row-group"><td colspan="5">One environment</td></tr>
+                <tr class="row-highlight"><td>AS-MAT (enc-dec)</td><td>0.8</td><td>0.8</td><td>0.8</td><td>0.9</td></tr>
+                <tr class="row-highlight"><td>AS-GNN</td><td>0.9</td><td>0.9</td><td>0.9</td><td>0.9</td></tr>
+                <tr><td>AS-MAT (joint), grouped</td><td>2.6</td><td>3.6</td><td>4.3</td><td>4.6</td></tr>
+                <tr><td>AS-MAT (joint), native</td><td>2.2</td><td>7.1</td><td>14.0</td><td>36.8</td></tr>
+                <tr><td>Factorized Soft-SPD (CPU)</td><td>0.2</td><td>0.3</td><td>0.5</td><td>1.0</td></tr>
+                <tr class="row-group"><td colspan="5">16 batched environments</td></tr>
+                <tr class="row-highlight"><td>AS-MAT (enc-dec)</td><td>0.9</td><td>0.9</td><td>1.0</td><td>1.6</td></tr>
+                <tr class="row-highlight"><td>AS-GNN</td><td>2.6</td><td>2.7</td><td>2.7</td><td>2.9</td></tr>
+                <tr><td>AS-MAT (joint), grouped</td><td>3.1</td><td>4.5</td><td>5.6</td><td>8.2</td></tr>
+                <tr><td>AS-MAT (joint), native</td><td>2.5</td><td>8.1</td><td>15.4</td><td>39.7</td></tr>
+                <tr><td>Factorized Soft-SPD (CPU)</td><td>1.0</td><td>3.0</td><td>5.8</td><td>14.6</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <figure class="figure-frame" style="margin-top:28px;">
+          <img src="./assets/figures/baseline_training_curves.png" alt="Training curves comparing fixed-vocabulary and action-scoring variants" data-zoomable data-caption="Sample-efficiency comparison over 50M environment steps against Voronoi." />
+          <figcaption class="figure-caption">
+            <strong>Figure 2. Training curves over 50M steps against Voronoi.</strong> Action scoring accelerates learning across MAPPO, IPPO, CommNet, and TarMAC.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 2x2 Recorded Replays & Multi-Tab Gallery -->
+    <section id="replays" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 class="section-title">Recorded Replays &amp; Visual Gallery</h2>
+          <p class="section-lead">
+            Qualitative rollouts across scales, team compositions, and task variants. Click any clip to enlarge.
+          </p>
+        </div>
+
+        <div class="tab-strip" id="gallery-tabs" role="tablist" aria-label="Gallery categories">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="showcase">Featured Replays (2×2)</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cities">12 Unseen Cities</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="teams">Team Ratios &amp; Swarms</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="ext">4 Task Extensions</button>
+        </div>
+
+        <!-- Default Tab: Clean 2x2 Featured Replays (complementing Nagoya 1000v1000 above) -->
+        <div class="gallery-pane active" id="gallery-pane-showcase">
+          <div class="replay-grid-2x2">
+            <div class="gallery-card">
+              <img src="./assets/gallery/replays/nagoya_100v100.gif" loading="lazy" alt="Nagoya 100v100" data-zoomable data-caption="Nagoya · 100v100 (106,998 vertices, cleared in 579 steps vs. Flee)" />
+              <div class="gallery-card-body">
+                <p class="gallery-card-title">Nagoya · 100v100</p>
+                <p class="gallery-card-sub">106,998 vertices · Cleared in 579 steps · Flee-trained AS-MAT (enc-dec) vs. Flee</p>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="./assets/gallery/replays/nagoya_300v3000.gif" loading="lazy" alt="Nagoya 300v3000" data-zoomable data-caption="Nagoya · 300v3000 (106,998 vertices, cleared in 1,015 steps vs. Flee)" />
+              <div class="gallery-card-body">
+                <p class="gallery-card-title">Nagoya · 300v3000</p>
+                <p class="gallery-card-sub">106,998 vertices · Cleared in 1,015 steps · Outnumbered 1:10 against 3,000 evaders</p>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="./assets/gallery/replays/christchurch_50v50.gif" loading="lazy" alt="Christchurch 50v50" data-zoomable data-caption="Christchurch · 50v50 (5,178 vertices, cleared in 118 steps vs. Flee)" />
+              <div class="gallery-card-body">
+                <p class="gallery-card-title">Christchurch · 50v50</p>
+                <p class="gallery-card-sub">5,178 vertices · Cleared in 118 steps · Zero-shot 50v50 deployment</p>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="./assets/gallery/replays/florence_3v5.gif" loading="lazy" alt="Florence 3v5 vs. Voronoi" data-zoomable data-caption="Florence · 3v5 (6,109 vertices, cleared in 938 steps vs. cycle-preserving Voronoi)" />
+              <div class="gallery-card-body">
+                <p class="gallery-card-title">Florence · 3v5 (vs. Voronoi)</p>
+                <p class="gallery-card-sub">6,109 vertices · Cleared in 938 steps · Voronoi-trained AS-MAT (enc-dec), seed 99</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 12 Unseen Cities -->
+        <div class="gallery-pane" id="gallery-pane-cities">
+          <h3 class="gallery-group-label">Small test cities <span>298–567 vertices · 3v5</span></h3>
+          <div class="gallery-grid-4">
+            <div class="gallery-card"><img src="./assets/gallery/small/adelaide_3v5_seed0_cap5.gif" loading="lazy" alt="Adelaide 3v5" data-zoomable data-caption="Adelaide (567 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Adelaide</p><p class="gallery-card-sub">567 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/small/guangzhou_3v5_seed0_cap5.gif" loading="lazy" alt="Guangzhou 3v5" data-zoomable data-caption="Guangzhou (298 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Guangzhou</p><p class="gallery-card-sub">298 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/small/rio_de_janeiro_3v5_seed0_cap5.gif" loading="lazy" alt="Rio de Janeiro 3v5" data-zoomable data-caption="Rio de Janeiro (309 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Rio de Janeiro</p><p class="gallery-card-sub">309 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/small/rotterdam_3v5_seed0_cap5.gif" loading="lazy" alt="Rotterdam 3v5" data-zoomable data-caption="Rotterdam (320 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Rotterdam</p><p class="gallery-card-sub">320 vertices</p></div></div>
+          </div>
+
+          <h3 class="gallery-group-label">Medium test cities <span>2,141–2,631 vertices · 3v5</span></h3>
+          <div class="gallery-grid-4">
+            <div class="gallery-card"><img src="./assets/gallery/medium/alexandria_3v5_seed0_cap5.gif" loading="lazy" alt="Alexandria 3v5" data-zoomable data-caption="Alexandria (2,141 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Alexandria</p><p class="gallery-card-sub">2,141 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/medium/austin_3v5_seed0_cap5.gif" loading="lazy" alt="Austin 3v5" data-zoomable data-caption="Austin (2,229 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Austin</p><p class="gallery-card-sub">2,229 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/medium/busan_3v5_seed0_cap5.gif" loading="lazy" alt="Busan 3v5" data-zoomable data-caption="Busan (2,631 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Busan</p><p class="gallery-card-sub">2,631 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/medium/curitiba_3v5_seed0_cap5.gif" loading="lazy" alt="Curitiba 3v5" data-zoomable data-caption="Curitiba (2,515 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Curitiba</p><p class="gallery-card-sub">2,515 vertices</p></div></div>
+          </div>
+
+          <h3 class="gallery-group-label">Large test cities <span>5,795–9,473 vertices · 3v5</span></h3>
+          <div class="gallery-grid-4">
+            <div class="gallery-card"><img src="./assets/gallery/large/calgary_3v5_seed5_cap5.gif" loading="lazy" alt="Calgary 3v5" data-zoomable data-caption="Calgary (5,795 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Calgary</p><p class="gallery-card-sub">5,795 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/large/doha_3v5_seed1_cap5.gif" loading="lazy" alt="Doha 3v5" data-zoomable data-caption="Doha (9,136 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Doha</p><p class="gallery-card-sub">9,136 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/large/florence_3v5_seed12_cap5.gif" loading="lazy" alt="Florence 3v5" data-zoomable data-caption="Florence (6,109 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Florence</p><p class="gallery-card-sub">6,109 vertices</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/large/sapporo_3v5_seed13_cap5.gif" loading="lazy" alt="Sapporo 3v5" data-zoomable data-caption="Sapporo (9,473 vertices)" /><div class="gallery-card-body"><p class="gallery-card-title">Sapporo</p><p class="gallery-card-sub">9,473 vertices</p></div></div>
+          </div>
+        </div>
+
+        <!-- Team Compositions & AS-GNN Swarms -->
+        <div class="gallery-pane" id="gallery-pane-teams">
+          <h3 class="gallery-group-label">Variable team compositions on unseen Valencia <span>723 vertices · same frozen weights</span></h3>
+          <div class="gallery-grid-4" style="margin-bottom:22px;">
+            <div class="gallery-card"><img src="./assets/gallery/compositions/valencia_3v1_seed9_cap1.gif" loading="lazy" alt="Valencia 3v1" data-zoomable data-caption="Valencia · 3v1" /><div class="gallery-card-body"><p class="gallery-card-title">3v1</p><p class="gallery-card-sub">Valencia (723 vertices)</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/compositions/valencia_3v5_seed0_cap5.gif" loading="lazy" alt="Valencia 3v5" data-zoomable data-caption="Valencia · 3v5" /><div class="gallery-card-body"><p class="gallery-card-title">3v5</p><p class="gallery-card-sub">Valencia (723 vertices)</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/compositions/valencia_3v7_seed0_cap7.gif" loading="lazy" alt="Valencia 3v7" data-zoomable data-caption="Valencia · 3v7" /><div class="gallery-card-body"><p class="gallery-card-title">3v7</p><p class="gallery-card-sub">Valencia (723 vertices)</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/compositions/valencia_5v5_seed0_cap5.gif" loading="lazy" alt="Valencia 5v5" data-zoomable data-caption="Valencia · 5v5" /><div class="gallery-card-body"><p class="gallery-card-title">5v5</p><p class="gallery-card-sub">Valencia (723 vertices)</p></div></div>
+          </div>
+
+          <h3 class="gallery-group-label">AS-GNN native large-team transfer <span>Trained at 3v5</span></h3>
+          <div class="gallery-grid-3">
+            <div class="gallery-card"><img src="./assets/gallery/bigteam/amsterdam_10v10_asgnn_s3.gif" loading="lazy" alt="Amsterdam 10v10" data-zoomable data-caption="Amsterdam · 10v10 (AS-GNN)" /><div class="gallery-card-body"><p class="gallery-card-title">Amsterdam · 10v10</p><p class="gallery-card-sub">1,967 vertices · AS-GNN</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/bigteam/barcelona_20v20_asgnn_s3.gif" loading="lazy" alt="Barcelona 20v20" data-zoomable data-caption="Barcelona · 20v20 (AS-GNN)" /><div class="gallery-card-body"><p class="gallery-card-title">Barcelona · 20v20</p><p class="gallery-card-sub">2,073 vertices · AS-GNN</p></div></div>
+            <div class="gallery-card"><img src="./assets/gallery/bigteam/sao_paulo_50v50_asgnn_s3.gif" loading="lazy" alt="São Paulo 50v50" data-zoomable data-caption="São Paulo · 50v50 (AS-GNN)" /><div class="gallery-card-body"><p class="gallery-card-title">São Paulo · 50v50</p><p class="gallery-card-sub">5,430 vertices · AS-GNN</p></div></div>
+          </div>
+        </div>
+
+        <!-- 4 Environment Extensions -->
+        <div class="gallery-pane" id="gallery-pane-ext">
+          <div class="gallery-grid-2">
+            <div class="gallery-card">
+              <img src="./assets/extensions/limited_sensing.gif" loading="lazy" alt="Limited sensing" data-zoomable data-caption="Limited sensing with Bayes belief tracking" />
+              <div class="gallery-card-body">
+                <p class="gallery-card-title">Limited Sensing</p>
+                <p class="gallery-card-sub">Bayes filter tracks unseen evaders; 10-hop sensing raises Large Flee Cap from 72.1% to 93.7% without retraining.</p>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="./assets/extensions/dynamic_roads.gif" loading="lazy" alt="Dynamic road closures" data-zoomable data-caption="Dynamic road and junction closures" />
+              <div class="gallery-card-body">
+                <p class="gallery-card-title">Dynamic Road Closures</p>
+                <p class="gallery-card-sub">Edge and junction closures evolve live during an episode while updating action masks on the fly.</p>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="./assets/extensions/lifelong_pursuit.gif" loading="lazy" alt="Lifelong pursuit" data-zoomable data-caption="Lifelong pursuit with evader respawns" />
+              <div class="gallery-card-body">
+                <p class="gallery-card-title">Lifelong Pursuit</p>
+                <p class="gallery-card-sub">Captured evaders respawn continuously; frozen policies sustain ~4–11 captures per 100 steps.</p>
+              </div>
+            </div>
+            <div class="gallery-card">
+              <img src="./assets/extensions/exit_game.gif" loading="lazy" alt="Escape vertices" data-zoomable data-caption="Pursuit with designated escape vertices" />
+              <div class="gallery-card-body">
+                <p class="gallery-card-title">Escape Vertices</p>
+                <p class="gallery-card-sub">Pursuers balance active interception against guarding peripheral escape vertices.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Reproducibility & Citation -->
+    <section id="reproduce" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 class="section-title">Quick Start &amp; Citation</h2>
+          <p class="section-lead">
+            Released weights, 546 OpenStreetMap graphs, and evaluation logs include SHA-256 checksums under <a href="https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v3" target="_blank" rel="noopener"><code>paper-artifacts-v3</code></a>.
+          </p>
+        </div>
+
+        <div class="code-grid">
+          <div class="code-card">
+            <div class="code-card-head">
+              <span>Run Policies on CPU (127 MiB)</span>
+              <button type="button" class="copy-btn" data-copy-target="cmd-cpu">Copy</button>
+            </div>
+            <pre id="cmd-cpu">git clone https://github.com/DwZhang01/ASMARL.git
+cd ASMARL &amp;&amp; pip install -r requirements.txt
+base=https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3
+file=asmarl-v3-checkpoints-main.tar.gz
+curl -fL --retry 3 -o "$file" "$base/$file" &amp;&amp;
+  grep -F "  $file" docs/SHA256SUMS | sha256sum -c - &amp;&amp;
+  tar -xzf "$file"
+
+OMP_NUM_THREADS=2 python -m extensions.strong_evader.evaluate \
+  --split ft_small --graphs 0:1 --device cpu --n_episodes 2 \
+  --evader flee --horizon 500 --marks 500 \
+  --policy enc=ckpt:checkpoints/strong/encdec_raw_flee_s0 \
+  --policy joint=ckpt:checkpoints/strong/joint_raw_post_flee_s0 \
+  --policy gnn=ckpt:checkpoints/osm_gnn_af_sepcrit_mb2048_s0 \
+  --out results/quickstart.json</pre>
+          </div>
+
+          <div class="code-card">
+            <div class="code-card-head">
+              <span>Recompute Tables Without Training (44 MiB)</span>
+              <button type="button" class="copy-btn" data-copy-target="cmd-tables">Copy</button>
+            </div>
+            <pre id="cmd-tables">base=https://github.com/DwZhang01/ASMARL/releases/download/paper-artifacts-v3
+file=asmarl-v3-results.tar.gz
+curl -fL --retry 3 -o "$file" "$base/$file" &amp;&amp;
+  grep -F "  $file" docs/SHA256SUMS | sha256sum -c - &amp;&amp;
+  tar -xzf "$file"
+
+python tools/summarize_paper.py --table IV
+python tools/summarize_paper.py --table all &gt; tables.csv
+python -m experiments.real_networks.render_replay_gifs --out replays</pre>
+          </div>
+        </div>
+
+        <div id="citation" class="bibtex-box">
+          <div class="code-card">
+            <div class="code-card-head">
+              <span>BibTeX</span>
+              <button type="button" class="copy-btn" data-copy-target="bibtex-text">Copy</button>
+            </div>
+            <pre id="bibtex-text">@unpublished{zhang2026actionscoring,
+  author = {Dongwei Zhang and Wei Wang and Hongyi Jiang and Shaolin Tan},
+  title  = {Action-Scoring Multi-Agent Reinforcement Learning for Pursuit-Evasion on Graphs},
+  note   = {Submitted for publication},
+  year   = {2026},
+  url    = {https://github.com/DwZhang01/ASMARL}
+}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:var(--ink);">AS-MARL</strong> ·
+        <a href="https://github.com/DwZhang01/ASMARL/blob/main/LICENSE" target="_blank" rel="noopener">Noncommercial Research License</a> (<a href="https://github.com/DwZhang01/ASMARL/blob/main/LICENSE-MIT" target="_blank" rel="noopener">prior MIT grants</a>) ·
+        Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (<a href="https://github.com/DwZhang01/ASMARL/blob/main/docs/OSM_DATA_LICENSE.md" target="_blank" rel="noopener">ODbL 1.0</a>).
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/DwZhang01/ASMARL" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/DwZhang01/ASMARL/releases/tag/paper-artifacts-v3" target="_blank" rel="noopener">v3 Release</a>
+        <a href="https://github.com/DwZhang01/ASMARL/blob/main/docs/REVISION_PROVENANCE.md" target="_blank" rel="noopener">Provenance</a>
+        <a href="https://github.com/DwZhang01/ASMARL/blob/main/docs/GALLERY.md" target="_blank" rel="noopener">Gallery</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged figure preview">
+    <div class="lightbox-panel">
+      <img id="lightbox-img" src="" alt="" />
+      <div class="lightbox-footer">
+        <span id="lightbox-caption"></span>
+        <button type="button" class="ctrl-btn" id="lightbox-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/replay-viewer.js" defer></script>
+  <script src="./js/main.js" defer></script>
+</body>
+</html>
