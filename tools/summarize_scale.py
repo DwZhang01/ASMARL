@@ -6,7 +6,7 @@
 
 S20 gives percentages and percentage-point differences. S21a uses percentages,
 steps and milliseconds per step for a batch of two. S21b counts full captures
-out of six starts per method and team. Unavailable results are left blank.
+out of six starts per method and team.
 """
 
 import argparse
@@ -24,6 +24,7 @@ TRAINING = ("Flee", "Voronoi")
 BASE = Path("scheme_b_20261223")
 PAIRS = Path("rev2_interface_20261223")
 FLEE = Path("flee_20261224/scale/flee_trained")
+MEGA_FILL = Path("tpami_fill_20261228/mega")
 
 
 def one_decimal(x):
@@ -38,7 +39,10 @@ def captures(root, name, train, test, team, city, seed, starts):
     if train == "Flee" and name != "enc-dec-F":
         folder = FLEE
     elif city == "nagoya":
-        folder = BASE
+        if train == "Voronoi" and name == "A-CommNet" and (root / MEGA_FILL).is_dir():
+            folder = MEGA_FILL
+        else:
+            folder = BASE
     elif name.startswith("A-"):
         folder = PAIRS / "controls"
     else:
@@ -116,8 +120,6 @@ def nagoya(root):
         for train in TRAINING:
             policy = "enc-dec-F" if name == "enc-dec" and train == "Flee" else name
             for team in ("1000v1000", "300v3000"):
-                if train == "Voronoi" and name == "A-CommNet":
-                    continue
                 k = int(team.split("v")[1])
                 row[f"{train}_{team}"] = sum(
                     int((captures(root, policy, train, "Flee", team, "nagoya", seed, starts) == k).sum())

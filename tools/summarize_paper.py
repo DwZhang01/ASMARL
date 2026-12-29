@@ -45,6 +45,10 @@ SCORERS = [
 # Per-city large-team records use the backbone label for its scoring variant.
 SCALE_NAMES = dict(as_set="MAPPO", as_ippo="IPPO", as_commnet="CommNet",
                    as_tarmac="TarMAC", as_qplex="QPLEX", as_lin="AS-Lin", as_mlp="AS-MLP")
+# Flee-trained large-team baselines unified with the matched per-city records
+# (uniform greedy probability splitting across tied maxima for AS-QPLEX).
+FLEE_SCALE_NAMES = dict(as_commnet_flee="CommNet", as_tarmac_flee="TarMAC",
+                        as_qplex_flee="QPLEX")
 SEEDS = (0, 1, 3)
 FIVE = (*SEEDS, 42, 99)
 
@@ -107,20 +111,26 @@ def shards(root, split, evader, team):
 
 
 def large_scorer(root, key, seed, gi, team, opponent, horizon):
-    """Read one Voronoi-trained scoring baseline from the matched team runs."""
-    name = SCALE_NAMES[key]
-    if opponent == "Flee" and gi % 16 == 0:
-        folder = "scheme_b_20261223"
-    elif key in ("as_ippo", "as_lin", "as_mlp"):
-        folder = "as_tables_20261223/extra"
-    else:
-        folder = "rev2_interface_20261223/eval"
+    """Read one scoring baseline from the matched per-city large-team runs."""
     tag = "eval" if opponent == "Flee" else "eval-voronoi"
+    if key in FLEE_SCALE_NAMES:
+        name = FLEE_SCALE_NAMES[key]
+        folder = "flee_20261224/scale/flee_trained"
+        suffix = f"_flee_s{seed}"
+    else:
+        name = SCALE_NAMES[key]
+        if opponent == "Flee" and gi % 16 == 0:
+            folder = "scheme_b_20261223"
+        elif key in ("as_ippo", "as_lin", "as_mlp"):
+            folder = "as_tables_20261223/extra"
+        else:
+            folder = "rev2_interface_20261223/eval"
+        suffix = f"_spread_s{seed}"
     path = root / folder / f"{tag}_{gi}_{team}_{name}_s{seed}_b16_t{horizon}.json"
     data = json.loads(path.read_bytes())
     if (data["seed"] != seed or data["name"] != name or data["horizon"] != horizon
             or data.get("evader", "flee") != opponent.lower()
-            or not data["ckpt"].endswith(f"_spread_s{seed}")):
+            or not data["ckpt"].endswith(suffix)):
         raise ValueError(f"Inconsistent policy or test condition in {path}")
     return data["graph"], data["captures"], data["lengths"]
 
@@ -152,7 +162,10 @@ def summarize(root, table, scale, opponent, team):
         scores = []
         for seed in seeds or (None,):
             policy = key if seed is None else f"{key}_s{seed}"
-            if m >= 10 and key in SCALE_NAMES:
+            use_large = key in SCALE_NAMES or key == "as_qplex_flee" or (
+                key in FLEE_SCALE_NAMES and team == "50v50"
+            )
+            if m >= 10 and use_large:
                 rows = {i: large_scorer(root, key, seed, i, team, opponent, horizon) for i in indices}
             else:
                 rows = records[policy]

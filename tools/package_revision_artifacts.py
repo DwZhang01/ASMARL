@@ -60,6 +60,7 @@ RESULT_DIRS = (
     "results/flee_20261224/scale",
     "results/flee_20261224/paper",
     "results/as_flee_final_eval_20261225",
+    "results/tpami_fill_20261228/mega",
     "results/strong_evader",
     "results/final_followup_20261203",
     "results/followup_20261204",
@@ -84,6 +85,8 @@ RESULT_FILES = (
     "results/revision_20261217/throughput/encdec.log",
     "results/revision_20261217/throughput/gnn.log",
     "results/revision_20261217/throughput/joint.log",
+    # Per-city Voronoi capture counts for Table S16 (R=6 and R=384 Frac500).
+    "results/tpami_fill_20261228/stats/s16_voronoi.csv",
 )
 # Result folders selected by pattern inside a folder that also holds other runs.
 RESULT_DIR_GLOBS = (
@@ -236,7 +239,7 @@ def normalize_paths(data: bytes, src_root: str, rel: Path) -> bytes:
     Raises:
         ValueError: If a machine-specific path remains.
     """
-    text = data.decode("utf-8")
+    text = data.decode("utf-8").replace("\r\n", "\n")
     text = text.replace(src_root + "/", "").replace(src_root, ".")
     text = SCRATCH_PATH.sub("<scratch>/", text)
     if rel.suffix == ".json" and '"gpu_uuid"' in text:
@@ -305,6 +308,7 @@ def stage_results(src: Path, stage: Path) -> list[str]:
                                 "results/rev2_interface_20261223/comparisons.tsv")
             text = re.sub(r"(?m)^ +assert [rb]\['gpu_uuid'\].*\n", "", text)
             text = re.sub(r" and os.environ\['CUDA_VISIBLE_DEVICES'\].startswith\(\('GPU-.*", "", text)
+            text = re.sub(r"(?m)^ +assert os\.environ\['CUDA_VISIBLE_DEVICES'\]=='GPU-.*\n", "", text)
             if p.name in ("composition.py", "latency.py") and "/ft_cache/" in text:
                 text = re.sub(r"(?m)^    pool=torch.load\(.*ft_cache.*",
                               '    from extensions.strong_evader.evaluate import load_split\n'
@@ -392,7 +396,8 @@ def checkpoint_group(ref: str) -> str:
     return "earlier"
 
 
-def stage_checkpoints(src: Path, refs: dict[str, int], stages: dict[str, Path]) -> list[dict]:
+def stage_checkpoints(src: Path, refs: dict[str, int], stages: dict[str, Path],
+                      copy_files: bool = True) -> list[dict]:
     """Copy the final weights, configs and logs of every referenced checkpoint.
 
     Args:
@@ -411,15 +416,16 @@ def stage_checkpoints(src: Path, refs: dict[str, int], stages: dict[str, Path]) 
         names += sorted(n for n in (x.name for x in d.iterdir())
                         if CHECKPOINT_EXTRA.match(n) and (d / n).is_file())
         src_root = str(src.resolve())
-        for n in names:
-            out = stages[group] / ref / n
-            out.parent.mkdir(parents=True, exist_ok=True)
-            if Path(n).suffix in TEXT_DATA_SUFFIXES:
-                out.write_bytes(normalize_paths((d / n).read_bytes(), src_root, Path(ref) / n))
-            else:
-                if MACHINE_PATH.search((d / n).read_bytes().decode("latin-1")):
-                    raise ValueError(f"machine-specific path inside {ref}/{n}")
-                shutil.copy2(d / n, out)
+        if copy_files:
+            for n in names:
+                out = stages[group] / ref / n
+                out.parent.mkdir(parents=True, exist_ok=True)
+                if Path(n).suffix in TEXT_DATA_SUFFIXES:
+                    out.write_bytes(normalize_paths((d / n).read_bytes(), src_root, Path(ref) / n))
+                else:
+                    if MACHINE_PATH.search((d / n).read_bytes().decode("latin-1")):
+                        raise ValueError(f"machine-specific path inside {ref}/{n}")
+                    shutil.copy2(d / n, out)
         cfg = json.loads((d / "config.json").read_text()) if (d / "config.json").is_file() else {}
         seed = cfg.get("seed", "")
         named_seed = re.search(r"_s(\d+)$", ref)
@@ -441,6 +447,8 @@ def main() -> None:
     ap.add_argument("--src", required=True, help="experiment tree (read only)")
     ap.add_argument("--out", required=True, help="release directory to create")
     ap.add_argument("--keep_staging", action="store_true")
+    ap.add_argument("--results_only", action="store_true",
+                    help="rebuild only asmarl-v3-results.tar.gz and CHECKPOINT_INDEX.csv")
     args = ap.parse_args()
     src, out = Path(args.src).resolve(), Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -453,7 +461,7 @@ def main() -> None:
     refs, missing = referenced_checkpoints(res_stage, src)
     if sum(HEADLINE.fullmatch(d) is not None for d in refs) != 30:
         raise ValueError("Expected all 30 primary checkpoints")
-    rows = stage_checkpoints(src, refs, stages)
+    rows = stage_checkpoints(src, refs, stages, copy_files=not args.results_only)
 
     if missing:
         raise SystemExit("records name checkpoint directories that do not exist:\n"
@@ -466,7 +474,8 @@ def main() -> None:
     res_info.mkdir(parents=True, exist_ok=True)
     (res_info / "CHECKPOINT_INDEX.csv").write_text(index.getvalue(), encoding="utf-8")
 
-    archives = {"results": res_stage, **{f"checkpoints-{g}": stages[g] for g in groups}}
+    archives = ({"results": res_stage} if args.results_only
+                else {"results": res_stage, **{f"checkpoints-{g}": stages[g] for g in groups}})
     sums = []
     for name, root in archives.items():
         info = root / f"ARTIFACT_INFO/v3-{name}"
@@ -479,7 +488,8 @@ def main() -> None:
         sums.append(f"{sha256(dest)}  {dest.name}")
         n = sum(1 for p in root.rglob("*") if p.is_file())
         print(f"{dest.name}: {n} files, {dest.stat().st_size / 2**20:.1f} MiB")
-    (out / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
+    if not args.results_only:
+        (out / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
     (out / "CHECKPOINT_INDEX.csv").write_text(index.getvalue(), encoding="utf-8")
     print(f"{len(staged)} result files, {len(rows)} checkpoints")
     if not args.keep_staging:

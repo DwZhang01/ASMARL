@@ -13,6 +13,13 @@ Check downloads against `SHA256SUMS`. Extract model and result archives at a cle
 
 [Quick start](https://github.com/DwZhang01/ASMARL/tree/paper-artifacts-v3#quick-start) · [Download and verification](https://github.com/DwZhang01/ASMARL/blob/paper-artifacts-v3/docs/ARTIFACTS.md) · [Paper and supplement guide](https://github.com/DwZhang01/ASMARL/blob/paper-artifacts-v3/docs/REVISION_PROVENANCE.md)
 
+**Final R1 sync (December 29, 2026).** Updated `asmarl-v3-results.tar.gz`, `PAPER_TABLES.csv`, `CHECKPOINT_INDEX.csv` (reference counts only; all 536 checkpoints and weights digests are unchanged) and `SHA256SUMS` to match the final TPAMI R1 manuscript:
+
+- **Table S17 and Appendix H-E:** Expanded `tools/puct_3v5/trials.jsonl` from 664 to 2,640 city batches so all five rows cover all 64 Large test cities and five training seeds (`0, 1, 3, 42, 99`). Run `python tools/puct_3v5/report.py --extra` for the 128-simulation and above-median-diameter comparisons.
+- **Tables VI and S19:** Unified Flee-trained AS-CommNet (`50v50`), AS-TarMAC (`50v50`) and AS-QPLEX (`10v10`, `20v20`, `50v50`) in `tools/summarize_paper.py` and `PAPER_TABLES.csv` with the matched per-city evaluation records in `results/flee_20261224/scale/flee_trained/` (uniform greedy tie-splitting for AS-QPLEX).
+- **Table S21(b):** Added the six Voronoi-trained fixed-vocabulary CommNet runs on Nagoya (`0/6` full captures at both `1000v1000` and `300v3000`) under `results/tpami_fill_20261228/mega/` and updated `tools/summarize_scale.py`.
+- **Tables S12, S16 and S18:** Added per-row seed counts to `aggregate_fresh.py --table s12`, included per-city counts `results/tpami_fill_20261228/stats/s16_voronoi.csv` for Table S16, and documented the AS-CommNet, AS-TarMAC and AS-QPLEX rows of Table S18 in `results/as_tables_20261223/additional_transfer.csv` (episode records under `results/as_tables_20261223/composition/`).
+
 ## Use and attribution
 
 New contributions are available under the [AS-MARL Noncommercial Research License](https://github.com/DwZhang01/ASMARL/blob/paper-artifacts-v3/LICENSE). Credit AS-MARL and cite the paper in published results. Commercial use requires separate permission. Previously granted MIT rights are preserved. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).

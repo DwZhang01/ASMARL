@@ -270,7 +270,7 @@ def table_s12(latex=False):
             if missing:
                 raise ValueError(f"Missing {tag} seeds {missing} for {comp}")
             cells.extend((_fmt(stats[0]), _fmt(stats[2], len_int=True)))
-        print(" & ".join([label, *cells]) + r" \\")
+        print(" & ".join([f"{label} ({len(seeds)})", *cells]) + r" \\")
 
 
 def latex_t3():
